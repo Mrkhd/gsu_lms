@@ -1,4 +1,4 @@
-import type { EnrollmentStatus, PublishStatus, UserStatus } from "@/db/types"
+import type { EnrollmentStatus, LibraryItemKind, PublishStatus, UserStatus } from "@/db/types"
 import { getCurrentUser } from "@/lib/auth/server"
 import { csvResponse, isoDate } from "@/lib/csv"
 import { fullName } from "@/lib/format"
@@ -6,6 +6,7 @@ import {
   getAdminBundles,
   getAdminCourses,
   getAdminForms,
+  getAdminLibraryItems,
   getAdminPrograms,
   getAdminSemesterEnrollments,
   getCategories,
@@ -168,6 +169,28 @@ export async function GET(
           form._count.fields,
           form._count.responses,
           isoDate(form.updatedAt),
+        ])
+      )
+    }
+    case "library": {
+      const rows = await getAdminLibraryItems({
+        search,
+        status: pick<PublishStatus>(statusParam, ["DRAFT", "PUBLISHED", "ARCHIVED"]),
+        kind: pick<LibraryItemKind>(url.searchParams.get("kind"), ["FILE", "EXTERNAL"]),
+        programId: url.searchParams.get("program") ?? undefined,
+      })
+      return csvResponse(
+        filename,
+        ["Title", "Author", "Type", "Programs", "Source", "External link", "Status", "Updated"],
+        rows.map((item) => [
+          item.title,
+          item.author ?? "",
+          item.kind === "FILE" ? "Hosted PDF" : "External link",
+          item.programs.map((program) => program.title).join("; "),
+          item.source ?? "",
+          item.externalUrl ?? "",
+          item.status,
+          isoDate(item.updatedAt),
         ])
       )
     }

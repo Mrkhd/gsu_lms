@@ -7,6 +7,7 @@ import {
   GraduationCap,
   Inbox,
   LayoutDashboard,
+  Library,
   School,
   Settings,
   TicketCheck,
@@ -51,6 +52,7 @@ export const ADMIN_NAV: NavSection[] = [
       { label: "Semester packages", href: "/admin/bundles", icon: Boxes },
       { label: "Categories", href: "/admin/categories", icon: FolderTree },
       { label: "Forms", href: "/admin/forms", icon: ClipboardList },
+      { label: "E-Library", href: "/admin/library", icon: Library },
     ],
   },
   {
@@ -89,6 +91,7 @@ export const STUDENT_NAV: NavSection[] = [
       { label: "My Program", href: "/dashboard/program", icon: School },
       { label: "My Courses", href: "/dashboard/my-courses", icon: BookOpen },
       { label: "Semesters", href: "/dashboard/bundles", icon: Boxes },
+      { label: "E-Library", href: "/dashboard/library", icon: Library },
       { label: "Notifications", href: "/notifications", icon: Bell },
       { label: "Profile", href: "/dashboard/profile", icon: Users },
     ],

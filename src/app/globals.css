@@ -128,3 +128,9 @@
     @apply font-sans;
   }
 }
+/* E-library: never print protected book content. */
+@media print {
+  [data-protected-content] {
+    display: none !important;
+  }
+}

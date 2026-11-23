@@ -67,6 +67,10 @@ export async function putObject(
   return key
 }
 
+export function objectExists(key: string): boolean {
+  return existsSync(resolveKeyPath(key))
+}
+
 export async function deleteObject(key: string): Promise<void> {
   const filePath = resolveKeyPath(key)
   for (const target of [filePath, metaPath(filePath)]) {

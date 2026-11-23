@@ -1,0 +1,540 @@
+"use client"
+
+import * as React from "react"
+import {
+  ChevronLeft,
+  ChevronRight,
+  Loader2,
+  Maximize,
+  Minimize,
+  MoveHorizontal,
+  PanelLeft,
+  ShieldAlert,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react"
+import { toast } from "sonner"
+import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist"
+
+import { PdfSidebar, loadOutline, type OutlineNode } from "@/components/library/pdf-sidebar"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { cn } from "@/lib/utils"
+
+const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3]
+const PAGE_GAP = 16
+const SIDE_PADDING = 32
+
+type Size = { width: number; height: number }
+
+/**
+ * Read-only PDF reader for the e-library.
+ *
+ * Pages are drawn onto canvases (no text layer, no browser PDF viewer), so there
+ * is no download/print/select UI. Each page carries a faint watermark and a
+ * margin footer with the reader's identity, drawn into the canvas pixels. This
+ * deters casual copying; it cannot stop screenshots.
+ */
+export function PdfViewer({
+  src,
+  title,
+  watermark,
+}: {
+  src: string
+  title: string
+  watermark: string
+}) {
+  const rootRef = React.useRef<HTMLDivElement>(null)
+  const scrollRef = React.useRef<HTMLDivElement>(null)
+  const pageRefs = React.useRef<(HTMLDivElement | null)[]>([])
+
+  const [doc, setDoc] = React.useState<PDFDocumentProxy | null>(null)
+  const [baseSize, setBaseSize] = React.useState<Size | null>(null)
+  const [error, setError] = React.useState<string | null>(null)
+  const [containerWidth, setContainerWidth] = React.useState(0)
+  const [fitWidth, setFitWidth] = React.useState(true)
+  const [manualScale, setManualScale] = React.useState(1)
+  const [currentPage, setCurrentPage] = React.useState(1)
+  // Text typed into the page box; null while not editing.
+  const [pageDraft, setPageDraft] = React.useState<string | null>(null)
+  const [fullscreen, setFullscreen] = React.useState(false)
+  const [sidebarOpen, setSidebarOpen] = React.useState(false)
+  const [sidebarTab, setSidebarTab] = React.useState<"contents" | "pages">("pages")
+  const [outline, setOutline] = React.useState<OutlineNode[]>([])
+  const currentPageRef = React.useRef(1)
+
+  const numPages = doc?.numPages ?? 0
+
+  // Load the document (range requests: only the pages being read are fetched).
+  React.useEffect(() => {
+    let cancelled = false
+    let destroy: (() => void) | undefined
+
+    ;(async () => {
+      try {
+        const pdfjs = await import("pdfjs-dist")
+        pdfjs.GlobalWorkerOptions.workerSrc = new URL(
+          "pdfjs-dist/build/pdf.worker.min.mjs",
+          import.meta.url
+        ).toString()
+        const task = pdfjs.getDocument({
+          url: src,
+          disableAutoFetch: true,
+          rangeChunkSize: 256 * 1024,
+          isEvalSupported: false,
+        })
+        destroy = () => void task.destroy()
+        const loaded = await task.promise
+        if (cancelled) return
+        const first = await loaded.getPage(1)
+        const viewport = first.getViewport({ scale: 1 })
+        if (cancelled) return
+        setBaseSize({ width: viewport.width, height: viewport.height })
+        setDoc(loaded)
+
+        // Like Chrome: open the sidebar on wide screens, on the book's contents if it has any.
+        const items = await loadOutline(loaded)
+        if (cancelled) return
+        setOutline(items)
+        setSidebarTab(items.length > 0 ? "contents" : "pages")
+        setSidebarOpen(window.matchMedia("(min-width: 1024px)").matches)
+      } catch (err) {
+        if (cancelled) return
+        const status = (err as { status?: number })?.status
+        setError(
+          status === 403
+            ? "You no longer have access to this book."
+            : "This book could not be loaded. Please try again later."
+        )
+      }
+    })()
+
+    return () => {
+      cancelled = true
+      destroy?.()
+    }
+  }, [src])
+
+  // Track the available width for "fit width".
+  React.useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+    const observer = new ResizeObserver(([entry]) => setContainerWidth(entry.contentRect.width))
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
+  const fitScale =
+    baseSize && containerWidth
+      ? Math.max(0.25, Math.min(3, (containerWidth - SIDE_PADDING) / baseSize.width))
+      : 1
+  const scale = fitWidth ? fitScale : manualScale
+
+  // Current page = the page occupying the middle of the viewport.
+  const onScroll = React.useCallback(() => {
+    const container = scrollRef.current
+    if (!container) return
+    const middle = container.scrollTop + container.clientHeight / 2
+    let page = 1
+    for (let i = 0; i < pageRefs.current.length; i++) {
+      const el = pageRefs.current[i]
+      if (el && el.offsetTop <= middle) page = i + 1
+    }
+    currentPageRef.current = page
+    setCurrentPage(page)
+  }, [])
+
+  const goToPage = React.useCallback(
+    (page: number) => {
+      if (!numPages) return
+      const target = Math.min(Math.max(1, page), numPages)
+      const el = pageRefs.current[target - 1]
+      if (el && scrollRef.current) {
+        scrollRef.current.scrollTo({ top: el.offsetTop - PAGE_GAP / 2 })
+      }
+      currentPageRef.current = target
+      setCurrentPage(target)
+    },
+    [numPages]
+  )
+
+  // Keep the reading position whenever the page size changes (zoom, fit width,
+  // sidebar opening/closing, window resize).
+  React.useEffect(() => {
+    const frame = requestAnimationFrame(() => goToPage(currentPageRef.current))
+    return () => cancelAnimationFrame(frame)
+  }, [scale, goToPage])
+
+  const changeScale = (next: { fit: boolean; scale?: number }) => {
+    setFitWidth(next.fit)
+    if (next.scale !== undefined) setManualScale(next.scale)
+  }
+
+  const selectFromSidebar = (page: number) => {
+    goToPage(page)
+    if (window.matchMedia("(max-width: 767px)").matches) setSidebarOpen(false)
+  }
+
+  const zoom = (direction: 1 | -1) => {
+    const current = scale
+    const next =
+      direction === 1
+        ? (ZOOM_STEPS.find((step) => step > current + 0.01) ?? ZOOM_STEPS.at(-1)!)
+        : ([...ZOOM_STEPS].reverse().find((step) => step < current - 0.01) ?? ZOOM_STEPS[0])
+    changeScale({ fit: false, scale: next })
+  }
+
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) void document.exitFullscreen()
+    else void rootRef.current?.requestFullscreen?.()
+  }
+
+  React.useEffect(() => {
+    const onChange = () => setFullscreen(document.fullscreenElement === rootRef.current)
+    document.addEventListener("fullscreenchange", onChange)
+    return () => document.removeEventListener("fullscreenchange", onChange)
+  }, [])
+
+  // Block the save/print shortcuts while the reader is open.
+  React.useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const key = event.key.toLowerCase()
+      if ((event.ctrlKey || event.metaKey) && (key === "s" || key === "p")) {
+        event.preventDefault()
+        toast.info("Downloading and printing are disabled for library books.")
+      }
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [])
+
+  const onReaderKeyDown = (event: React.KeyboardEvent) => {
+    if (event.target instanceof HTMLInputElement) return
+    if (event.key === "ArrowRight" || (event.key === "ArrowDown" && event.altKey)) {
+      event.preventDefault()
+      goToPage(currentPage + 1)
+    } else if (event.key === "ArrowLeft" || (event.key === "ArrowUp" && event.altKey)) {
+      event.preventDefault()
+      goToPage(currentPage - 1)
+    } else if (event.key === "+" || event.key === "=") {
+      event.preventDefault()
+      zoom(1)
+    } else if (event.key === "-") {
+      event.preventDefault()
+      zoom(-1)
+    }
+  }
+
+  return (
+    <div
+      ref={rootRef}
+      data-protected-content
+      onContextMenu={(event) => event.preventDefault()}
+      onDragStart={(event) => event.preventDefault()}
+      className={cn(
+        "flex flex-col overflow-hidden border bg-muted select-none",
+        fullscreen ? "h-screen w-screen" : "h-[calc(100dvh-11rem)] min-h-[420px] rounded-xl"
+      )}
+    >
+      {/* Toolbar */}
+      <div className="flex flex-wrap items-center gap-1 border-b bg-background px-2 py-1.5">
+        <div className="flex items-center gap-1">
+          <Button
+            variant={sidebarOpen ? "secondary" : "ghost"}
+            size="icon-sm"
+            aria-label={sidebarOpen ? "Hide sidebar" : "Show contents and pages"}
+            aria-pressed={sidebarOpen}
+            title={sidebarOpen ? "Hide sidebar" : "Contents and pages"}
+            disabled={!doc}
+            onClick={() => setSidebarOpen((open) => !open)}
+          >
+            <PanelLeft />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Previous page"
+            disabled={!numPages || currentPage <= 1}
+            onClick={() => goToPage(currentPage - 1)}
+          >
+            <ChevronLeft />
+          </Button>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault()
+              const value = Number(pageDraft)
+              if (pageDraft && Number.isFinite(value)) goToPage(value)
+              setPageDraft(null)
+            }}
+            className="flex items-center gap-1.5 text-sm"
+          >
+            <Input
+              value={pageDraft ?? String(currentPage)}
+              onChange={(event) => setPageDraft(event.target.value.replace(/\D/g, ""))}
+              onBlur={() => setPageDraft(null)}
+              inputMode="numeric"
+              aria-label="Page number"
+              className="h-7 w-12 px-1 text-center tabular-nums"
+              disabled={!numPages}
+            />
+            <span className="text-muted-foreground tabular-nums">/ {numPages || "–"}</span>
+          </form>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Next page"
+            disabled={!numPages || currentPage >= numPages}
+            onClick={() => goToPage(currentPage + 1)}
+          >
+            <ChevronRight />
+          </Button>
+        </div>
+
+        <div className="mx-auto hidden min-w-0 truncate px-2 text-sm font-medium md:block">
+          {title}
+        </div>
+
+        <div className="ml-auto flex items-center gap-1 md:ml-0">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Zoom out"
+            disabled={!doc}
+            onClick={() => zoom(-1)}
+          >
+            <ZoomOut />
+          </Button>
+          <span className="w-12 text-center text-sm text-muted-foreground tabular-nums">
+            {Math.round(scale * 100)}%
+          </span>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Zoom in"
+            disabled={!doc}
+            onClick={() => zoom(1)}
+          >
+            <ZoomIn />
+          </Button>
+          <Button
+            variant={fitWidth ? "secondary" : "ghost"}
+            size="icon-sm"
+            aria-label="Fit to width"
+            aria-pressed={fitWidth}
+            title="Fit to width"
+            disabled={!doc}
+            onClick={() => changeScale({ fit: true })}
+          >
+            <MoveHorizontal />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={fullscreen ? "Exit full screen" : "Full screen"}
+            title={fullscreen ? "Exit full screen" : "Full screen"}
+            onClick={toggleFullscreen}
+          >
+            {fullscreen ? <Minimize /> : <Maximize />}
+          </Button>
+        </div>
+      </div>
+
+      <div className="relative flex min-h-0 flex-1">
+      {doc && baseSize && sidebarOpen ? (
+        <PdfSidebar
+          doc={doc}
+          pageSize={baseSize}
+          outline={outline}
+          tab={sidebarTab}
+          onTabChange={setSidebarTab}
+          currentPage={currentPage}
+          onSelectPage={selectFromSidebar}
+          onClose={() => setSidebarOpen(false)}
+        />
+      ) : null}
+
+      {/* Pages */}
+      <div
+        ref={scrollRef}
+        onScroll={onScroll}
+        onKeyDown={onReaderKeyDown}
+        tabIndex={0}
+        aria-label={`${title} — reader`}
+        className="relative min-w-0 flex-1 overflow-auto outline-none"
+      >
+        {error ? (
+          <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
+            <ShieldAlert className="size-8 text-muted-foreground" />
+            <p className="text-sm text-muted-foreground">{error}</p>
+          </div>
+        ) : !doc || !baseSize ? (
+          <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
+            <Loader2 className="size-4 animate-spin" />
+            Opening book…
+          </div>
+        ) : (
+          <div
+            className="flex flex-col items-center"
+            style={{ gap: PAGE_GAP, padding: `${PAGE_GAP}px ${SIDE_PADDING / 2}px` }}
+          >
+            {Array.from({ length: numPages }, (_, index) => (
+              <PdfPage
+                key={index}
+                ref={(el) => {
+                  pageRefs.current[index] = el
+                }}
+                doc={doc}
+                pageNumber={index + 1}
+                scale={scale}
+                fallbackSize={baseSize}
+                watermark={watermark}
+                root={scrollRef}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+      </div>
+    </div>
+  )
+}
+
+function drawWatermark(canvas: HTMLCanvasElement, text: string, pixelScale: number) {
+  const ctx = canvas.getContext("2d")
+  if (!ctx) return
+  ctx.save()
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+
+  // 1) A few large, very faint diagonal marks: enough to identify a leaked
+  //    screenshot without muddying the text underneath.
+  const fontSize = Math.max(12, 18 * pixelScale)
+  ctx.font = `500 ${fontSize}px system-ui, sans-serif`
+  ctx.fillStyle = "rgba(128, 128, 128, 0.07)"
+  ctx.textAlign = "center"
+  ctx.textBaseline = "middle"
+  const stepX = ctx.measureText(text).width + 240 * pixelScale
+  const stepY = 300 * pixelScale
+  const diagonal = Math.hypot(canvas.width, canvas.height)
+  ctx.translate(canvas.width / 2, canvas.height / 2)
+  ctx.rotate(-Math.PI / 6)
+  let row = 0
+  for (let y = -diagonal / 2; y < diagonal / 2; y += stepY, row++) {
+    const offset = row % 2 ? stepX / 2 : 0
+    for (let x = -diagonal / 2 - offset; x < diagonal / 2 + stepX; x += stepX) {
+      ctx.fillText(text, x, y)
+    }
+  }
+
+  // 2) A small, readable line in the bottom margin.
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  const footerSize = Math.max(8, 7 * pixelScale)
+  ctx.font = `${footerSize}px system-ui, sans-serif`
+  ctx.fillStyle = "rgba(110, 110, 110, 0.55)"
+  ctx.textAlign = "right"
+  ctx.textBaseline = "alphabetic"
+  ctx.fillText(`Licensed to ${text}`, canvas.width - 10 * pixelScale, canvas.height - 8 * pixelScale)
+  ctx.restore()
+}
+
+const PdfPage = React.forwardRef<
+  HTMLDivElement,
+  {
+    doc: PDFDocumentProxy
+    pageNumber: number
+    scale: number
+    fallbackSize: Size
+    watermark: string
+    root: React.RefObject<HTMLDivElement | null>
+  }
+>(function PdfPage({ doc, pageNumber, scale, fallbackSize, watermark, root }, forwardedRef) {
+  const wrapperRef = React.useRef<HTMLDivElement | null>(null)
+  const canvasRef = React.useRef<HTMLCanvasElement>(null)
+  // Unscaled page size (PDF points); falls back to page 1's size until loaded.
+  const [base, setBase] = React.useState<Size>(fallbackSize)
+  const [near, setNear] = React.useState(false)
+  // Scale the canvas was last drawn at; the page number shows until it matches.
+  const [renderedScale, setRenderedScale] = React.useState<number | null>(null)
+  const rendered = near && renderedScale === scale
+
+  const setRefs = (el: HTMLDivElement | null) => {
+    wrapperRef.current = el
+    if (typeof forwardedRef === "function") forwardedRef(el)
+    else if (forwardedRef) forwardedRef.current = el
+  }
+
+  // Only render pages close to the viewport; release the rest to save memory.
+  React.useEffect(() => {
+    const el = wrapperRef.current
+    if (!el) return
+    const observer = new IntersectionObserver(([entry]) => setNear(entry.isIntersecting), {
+      root: root.current,
+      rootMargin: "150% 0px",
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [root])
+
+  React.useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    if (!near) {
+      canvas.width = 0
+      canvas.height = 0
+      return
+    }
+
+    let cancelled = false
+    let task: RenderTask | null = null
+    ;(async () => {
+      try {
+        const page = await doc.getPage(pageNumber)
+        if (cancelled) return
+        const unscaled = page.getViewport({ scale: 1 })
+        setBase({ width: unscaled.width, height: unscaled.height })
+        const viewport = page.getViewport({ scale })
+        // Render a little above the screen density so text stays crisp on 1x screens.
+        const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1.5), 3)
+        canvas.width = Math.floor(viewport.width * dpr)
+        canvas.height = Math.floor(viewport.height * dpr)
+        const context = canvas.getContext("2d")
+        if (!context) return
+        task = page.render({
+          canvas,
+          canvasContext: context,
+          viewport,
+          transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined,
+        })
+        await task.promise
+        if (cancelled) return
+        drawWatermark(canvas, watermark, scale * dpr)
+        setRenderedScale(scale)
+      } catch (error) {
+        if ((error as { name?: string })?.name !== "RenderingCancelledException") {
+          console.error(error)
+        }
+      }
+    })()
+
+    return () => {
+      cancelled = true
+      task?.cancel()
+    }
+  }, [doc, pageNumber, scale, near, watermark])
+
+  return (
+    <div
+      ref={setRefs}
+      data-page={pageNumber}
+      className="relative shrink-0 bg-white shadow-sm"
+      style={{ width: base.width * scale, height: base.height * scale }}
+      aria-label={`Page ${pageNumber}`}
+    >
+      <canvas ref={canvasRef} className="block size-full" />
+      {!rendered ? (
+        <div className="absolute inset-0 flex items-center justify-center text-xs text-neutral-400">
+          {pageNumber}
+        </div>
+      ) : null}
+    </div>
+  )
+})

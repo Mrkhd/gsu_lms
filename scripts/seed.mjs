@@ -25,6 +25,8 @@ function insert(table, columns, values) {
 
 // --- clear (child -> parent) so the seed replaces existing data ---
 const CLEAR = [
+  "library_item_programs",
+  "library_items",
   "form_submissions",
   "forms",
   "notifications",
@@ -262,6 +264,57 @@ insert(
       now,
     ],
   ]
+)
+
+// --- e-library: external (open-access) examples linked to programs ---
+// Hosted PDFs need an uploaded file, so add those from Admin -> E-Library.
+const libraryItems = [
+  {
+    id: "lib-who",
+    title: "WHO Publications",
+    author: "World Health Organization",
+    description: "Guidelines, reports and technical documents on global public health.",
+    url: "https://www.who.int/publications",
+    source: "Open access",
+    programs: ["prog-0", "prog-5"],
+  },
+  {
+    id: "lib-openstax-management",
+    title: "Principles of Management",
+    author: "OpenStax",
+    description: "A free, peer-reviewed introductory management textbook.",
+    url: "https://openstax.org/details/books/principles-management",
+    source: "OpenStax (CC BY)",
+    programs: ["prog-5", "prog-6", "prog-9"],
+  },
+]
+insert(
+  "library_items",
+  ["id", "title", "author", "description", "cover_url", "kind", "file_key", "file_name", "external_url", "source", "copyright_note", "status", "created_by", "created_at", "updated_at"],
+  libraryItems.map((item) => [
+    q(item.id),
+    q(item.title),
+    q(item.author),
+    q(item.description),
+    "NULL",
+    q("EXTERNAL"),
+    "NULL",
+    "NULL",
+    q(item.url),
+    q(item.source),
+    "NULL",
+    q("PUBLISHED"),
+    q("u-admin"),
+    now,
+    now,
+  ])
+)
+insert(
+  "library_item_programs",
+  ["id", "item_id", "program_id"],
+  libraryItems.flatMap((item) =>
+    item.programs.map((programId) => [q(`${item.id}-${programId}`), q(item.id), q(programId)])
+  )
 )
 
 writeFileSync("drizzle/seed.sql", sql.join("\n\n") + "\n")

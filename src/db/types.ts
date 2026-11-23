@@ -62,3 +62,6 @@ export type RubricCriterion = {
   label: string
   points: number
 }
+
+export const LIBRARY_ITEM_KINDS = ["FILE", "EXTERNAL"] as const
+export type LibraryItemKind = (typeof LIBRARY_ITEM_KINDS)[number]

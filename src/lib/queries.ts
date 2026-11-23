@@ -16,6 +16,8 @@ import {
   inboundEmails,
   lessonProgress,
   lessons,
+  libraryItemPrograms,
+  libraryItems,
   orderItems,
   orders,
   profiles,
@@ -25,8 +27,8 @@ import {
   reviews,
   users,
 } from "@/db/schema"
-import type { EnrollmentStatus, PublishStatus, UserStatus } from "@/db/types"
-import { getCourseLocks, isEnrollmentActive } from "@/lib/access"
+import type { EnrollmentStatus, LibraryItemKind, PublishStatus, Role, UserStatus } from "@/db/types"
+import { getCourseLocks, getLibraryProgramIds, isEnrollmentActive } from "@/lib/access"
 import { percent } from "@/lib/format"
 
 export const PAGE_SIZE = 9
@@ -1354,4 +1356,180 @@ export async function markInboundEmailRead(userId: string, id: string) {
     .update(inboundEmails)
     .set({ readAt: new Date() })
     .where(and(eq(inboundEmails.id, id), eq(inboundEmails.recipientUserId, userId)))
+}
+
+// ---------------------------------------------------------------------------
+// E-library
+// ---------------------------------------------------------------------------
+
+/** Columns safe to send to any viewer: never includes the storage key. */
+const libraryPublicColumns = {
+  id: libraryItems.id,
+  title: libraryItems.title,
+  author: libraryItems.author,
+  description: libraryItems.description,
+  coverUrl: libraryItems.coverUrl,
+  kind: libraryItems.kind,
+  externalUrl: libraryItems.externalUrl,
+  source: libraryItems.source,
+  copyrightNote: libraryItems.copyrightNote,
+  status: libraryItems.status,
+  updatedAt: libraryItems.updatedAt,
+}
+
+async function libraryProgramsByItem(itemIds: string[]) {
+  const map = new Map<string, { id: string; title: string }[]>()
+  if (!itemIds.length) return map
+  const db = getDb()
+  const rows = await db
+    .select({ itemId: libraryItemPrograms.itemId, id: programs.id, title: programs.title })
+    .from(libraryItemPrograms)
+    .innerJoin(programs, eq(programs.id, libraryItemPrograms.programId))
+    .where(inArray(libraryItemPrograms.itemId, itemIds))
+    .orderBy(asc(programs.title))
+  for (const row of rows) {
+    const list = map.get(row.itemId) ?? []
+    list.push({ id: row.id, title: row.title })
+    map.set(row.itemId, list)
+  }
+  return map
+}
+
+export async function getAdminLibraryItems(
+  options: {
+    search?: string
+    status?: PublishStatus
+    kind?: LibraryItemKind
+    programId?: string
+  } = {}
+) {
+  const db = getDb()
+  const rows = await db
+    .select({ ...libraryPublicColumns, fileName: libraryItems.fileName })
+    .from(libraryItems)
+    .where(
+      and(
+        options.status ? eq(libraryItems.status, options.status) : undefined,
+        options.kind ? eq(libraryItems.kind, options.kind) : undefined,
+        options.search
+          ? or(
+              like(libraryItems.title, `%${options.search}%`),
+              like(libraryItems.author, `%${options.search}%`)
+            )
+          : undefined,
+        options.programId
+          ? inArray(
+              libraryItems.id,
+              db
+                .select({ id: libraryItemPrograms.itemId })
+                .from(libraryItemPrograms)
+                .where(eq(libraryItemPrograms.programId, options.programId))
+            )
+          : undefined
+      )
+    )
+    .orderBy(desc(libraryItems.updatedAt))
+  const programMap = await libraryProgramsByItem(rows.map((row) => row.id))
+  return rows.map((row) => ({ ...row, programs: programMap.get(row.id) ?? [] }))
+}
+
+export type AdminLibraryItem = Awaited<ReturnType<typeof getAdminLibraryItems>>[number]
+
+/** Full row for the admin editor (includes the storage key). */
+export async function getLibraryItemForEdit(id: string) {
+  const db = getDb()
+  const [item] = await db.select().from(libraryItems).where(eq(libraryItems.id, id)).limit(1)
+  if (!item) return null
+  const links = await db
+    .select({ programId: libraryItemPrograms.programId })
+    .from(libraryItemPrograms)
+    .where(eq(libraryItemPrograms.itemId, id))
+  return { ...item, programIds: links.map((link) => link.programId) }
+}
+
+/** All programs (any status) for the admin program picker. */
+export async function getLibraryProgramOptions() {
+  const db = getDb()
+  return db
+    .select({ id: programs.id, title: programs.title, status: programs.status })
+    .from(programs)
+    .orderBy(asc(programs.title))
+}
+
+/**
+ * The library a user may browse. Students see published items linked to the
+ * programs they can currently use; staff see every published item.
+ */
+export async function getLibraryForUser(
+  user: { id: string; role: Role },
+  options: { search?: string; programId?: string } = {}
+) {
+  const db = getDb()
+  const isStudent = user.role === "STUDENT"
+  const allowedProgramIds = isStudent ? [...(await getLibraryProgramIds(user.id))] : null
+
+  if (allowedProgramIds && allowedProgramIds.length === 0) {
+    return { programs: [], items: [] }
+  }
+
+  const programFilter =
+    options.programId && (!allowedProgramIds || allowedProgramIds.includes(options.programId))
+      ? [options.programId]
+      : allowedProgramIds
+
+  const linkedIds = db
+    .select({ id: libraryItemPrograms.itemId })
+    .from(libraryItemPrograms)
+    .where(programFilter ? inArray(libraryItemPrograms.programId, programFilter) : undefined)
+
+  const rows = await db
+    .select(libraryPublicColumns)
+    .from(libraryItems)
+    .where(
+      and(
+        eq(libraryItems.status, "PUBLISHED"),
+        inArray(libraryItems.id, linkedIds),
+        options.search
+          ? or(
+              like(libraryItems.title, `%${options.search}%`),
+              like(libraryItems.author, `%${options.search}%`)
+            )
+          : undefined
+      )
+    )
+    .orderBy(asc(libraryItems.title))
+
+  const programMap = await libraryProgramsByItem(rows.map((row) => row.id))
+  const items = rows.map((row) => ({
+    ...row,
+    // Only show the viewer's own programs on each card.
+    programs: (programMap.get(row.id) ?? []).filter(
+      (program) => !allowedProgramIds || allowedProgramIds.includes(program.id)
+    ),
+  }))
+
+  const programRows = await db
+    .select({ id: programs.id, title: programs.title })
+    .from(programs)
+    .where(
+      allowedProgramIds
+        ? inArray(programs.id, allowedProgramIds)
+        : inArray(programs.id, db.select({ id: libraryItemPrograms.programId }).from(libraryItemPrograms))
+    )
+    .orderBy(asc(programs.title))
+
+  return { programs: programRows, items }
+}
+
+export type LibraryListItem = Awaited<ReturnType<typeof getLibraryForUser>>["items"][number]
+
+/** One item for the reader page, without the storage key. Access is checked by the caller. */
+export async function getLibraryItem(id: string) {
+  const db = getDb()
+  const [item] = await db
+    .select({ ...libraryPublicColumns, hasFile: sql<number>`${libraryItems.fileKey} is not null` })
+    .from(libraryItems)
+    .where(eq(libraryItems.id, id))
+    .limit(1)
+  return item ? { ...item, hasFile: Boolean(item.hasFile) } : null
 }

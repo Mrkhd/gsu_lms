@@ -22,6 +22,7 @@ import type {
   SubmissionStatus,
   ConversationType,
   FormField,
+  LibraryItemKind,
   RubricCriterion,
   UserStatus,
 } from "./types"
@@ -701,6 +702,58 @@ export const inboundEmails = sqliteTable(
 )
 
 // ---------------------------------------------------------------------------
+// E-library (program-scoped books and external resources)
+// ---------------------------------------------------------------------------
+
+export const libraryItems = sqliteTable(
+  "library_items",
+  {
+    id: text("id").primaryKey().$defaultFn(cuid),
+    title: text("title").notNull(),
+    author: text("author"),
+    description: text("description"),
+    coverUrl: text("cover_url"),
+    kind: text("kind").$type<LibraryItemKind>().notNull().default("FILE"),
+    /** Storage key of a hosted PDF (kind = FILE). Never sent to students. */
+    fileKey: text("file_key"),
+    fileName: text("file_name"),
+    /** Link to a resource hosted elsewhere (kind = EXTERNAL). */
+    externalUrl: text("external_url"),
+    source: text("source"),
+    copyrightNote: text("copyright_note"),
+    status: text("status").$type<PublishStatus>().notNull().default("DRAFT"),
+    createdBy: text("created_by"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("library_items_status_idx").on(t.status),
+    foreignKey({ columns: [t.createdBy], foreignColumns: [users.id], name: "library_items_created_by_fkey" }).onDelete(
+      "set null"
+    ),
+  ]
+)
+
+export const libraryItemPrograms = sqliteTable(
+  "library_item_programs",
+  {
+    id: text("id").primaryKey().$defaultFn(cuid),
+    itemId: text("item_id").notNull(),
+    programId: text("program_id").notNull(),
+  },
+  (t) => [
+    uniqueIndex("library_item_programs_item_program_key").on(t.itemId, t.programId),
+    index("library_item_programs_program_idx").on(t.programId),
+    foreignKey({ columns: [t.itemId], foreignColumns: [libraryItems.id], name: "library_item_programs_item_id_fkey" }).onDelete(
+      "cascade"
+    ),
+    foreignKey({ columns: [t.programId], foreignColumns: [programs.id], name: "library_item_programs_program_id_fkey" }).onDelete(
+      "cascade"
+    ),
+  ]
+)
+
+// ---------------------------------------------------------------------------
 // Relations (for db.query.*)
 // ---------------------------------------------------------------------------
 
@@ -833,6 +886,16 @@ export const assignmentSubmissionsRelations = relations(assignmentSubmissions, (
 export const programsRelations = relations(programs, ({ many }) => ({
   semesters: many(programSemesters),
   enrollments: many(programEnrollments),
+  libraryItems: many(libraryItemPrograms),
+}))
+
+export const libraryItemsRelations = relations(libraryItems, ({ many }) => ({
+  programs: many(libraryItemPrograms),
+}))
+
+export const libraryItemProgramsRelations = relations(libraryItemPrograms, ({ one }) => ({
+  item: one(libraryItems, { fields: [libraryItemPrograms.itemId], references: [libraryItems.id] }),
+  program: one(programs, { fields: [libraryItemPrograms.programId], references: [programs.id] }),
 }))
 
 export const programSemestersRelations = relations(programSemesters, ({ one }) => ({

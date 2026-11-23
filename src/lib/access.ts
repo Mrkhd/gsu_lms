@@ -1,4 +1,4 @@
-import { and, eq, notInArray } from "drizzle-orm"
+import { and, eq, inArray, notInArray } from "drizzle-orm"
 
 import { getDb } from "@/db/client"
 import {
@@ -8,9 +8,11 @@ import {
   courseLocks,
   courses,
   enrollments,
+  libraryItemPrograms,
   programEnrollments,
+  programSemesters,
 } from "@/db/schema"
-import type { EnrollmentSource, EnrollmentStatus } from "@/db/types"
+import type { EnrollmentSource, EnrollmentStatus, PublishStatus, Role } from "@/db/types"
 import { addDays, daysRemaining } from "@/lib/format"
 
 export type EnrollmentWindow = {
@@ -440,4 +442,73 @@ export async function grantProgramEnrollment(input: ProgramGrantInput) {
     .where(eq(programEnrollments.id, existing.id))
     .returning()
   return updated
+}
+
+// ---------------------------------------------------------------------------
+// E-library
+// ---------------------------------------------------------------------------
+
+/**
+ * Programs whose library a student may use: an ACTIVE program enrollment with
+ * at least one semester of that program still active (not expired/cancelled).
+ */
+export async function getLibraryProgramIds(studentId: string): Promise<Set<string>> {
+  const db = getDb()
+  const programRows = await db
+    .select({ programId: programEnrollments.programId })
+    .from(programEnrollments)
+    .where(and(eq(programEnrollments.studentId, studentId), eq(programEnrollments.status, "ACTIVE")))
+  const programIds = programRows.map((row) => row.programId)
+  if (programIds.length === 0) return new Set()
+
+  const semesterRows = await db
+    .select({
+      programId: programSemesters.programId,
+      status: bundleEnrollments.status,
+      expiresAt: bundleEnrollments.expiresAt,
+    })
+    .from(bundleEnrollments)
+    .innerJoin(programSemesters, eq(programSemesters.bundleId, bundleEnrollments.bundleId))
+    .where(
+      and(
+        eq(bundleEnrollments.studentId, studentId),
+        inArray(programSemesters.programId, programIds)
+      )
+    )
+
+  return new Set(
+    semesterRows.filter((row) => isEnrollmentActive(row)).map((row) => row.programId)
+  )
+}
+
+/**
+ * The single e-library access rule:
+ * - admins can open every item (including drafts, for previewing);
+ * - instructors can open published items;
+ * - students can open published items linked to a program in
+ *   `getLibraryProgramIds`.
+ */
+export async function canAccessLibraryItem(
+  user: { id: string; role: Role },
+  item: { id: string; status: PublishStatus }
+): Promise<boolean> {
+  if (user.role === "ADMIN") return true
+  if (item.status !== "PUBLISHED") return false
+  if (user.role === "INSTRUCTOR") return true
+
+  const programIds = await getLibraryProgramIds(user.id)
+  if (programIds.size === 0) return false
+
+  const db = getDb()
+  const [link] = await db
+    .select({ id: libraryItemPrograms.id })
+    .from(libraryItemPrograms)
+    .where(
+      and(
+        eq(libraryItemPrograms.itemId, item.id),
+        inArray(libraryItemPrograms.programId, [...programIds])
+      )
+    )
+    .limit(1)
+  return Boolean(link)
 }

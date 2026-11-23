@@ -7,6 +7,11 @@ const nextConfig: NextConfig = {
     serverActions: {
       bodySizeLimit: "100mb",
     },
+    // `src/proxy.ts` runs on every page request, and Next buffers the body for it
+    // (default 10 MB). Anything larger is silently truncated before it reaches the
+    // Server Action ("Unexpected end of form"), so keep this in step with the
+    // Server Actions limit above.
+    proxyClientMaxBodySize: "100mb",
   },
 };
 
