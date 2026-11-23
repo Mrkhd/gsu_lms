@@ -19,6 +19,7 @@ import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist"
 import { PdfSidebar, loadOutline, type OutlineNode } from "@/components/library/pdf-sidebar"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { loadPdfjs } from "@/lib/pdfjs"
 import { cn } from "@/lib/utils"
 
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3]
@@ -72,11 +73,7 @@ export function PdfViewer({
 
     ;(async () => {
       try {
-        const pdfjs = await import("pdfjs-dist")
-        pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-          "pdfjs-dist/build/pdf.worker.min.mjs",
-          import.meta.url
-        ).toString()
+        const pdfjs = await loadPdfjs()
         const task = pdfjs.getDocument({
           url: src,
           disableAutoFetch: true,

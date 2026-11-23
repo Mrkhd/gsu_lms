@@ -3,7 +3,7 @@
 import * as React from "react"
 import { useRouter } from "next/navigation"
 import { Controller, useForm } from "react-hook-form"
-import { ExternalLink, FileText, Loader2, Search, Upload, X } from "lucide-react"
+import { ExternalLink, FileImage, FileText, Loader2, Search, Upload, X } from "lucide-react"
 import { toast } from "sonner"
 
 import { FormError } from "@/components/form-error"
@@ -31,6 +31,7 @@ import {
 } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { idleState, type ActionState } from "@/lib/action-utils"
+import { renderFirstPageCover } from "@/lib/pdfjs"
 import { cn } from "@/lib/utils"
 import {
   createLibraryItemAction,
@@ -79,7 +80,7 @@ function AssetUpload({
   target: "file" | "cover"
   accept: string
   label: string
-  onUploaded: (data: { key: string; url: string | null; fileName: string }) => void
+  onUploaded: (data: { key: string; url: string | null; fileName: string }, file: File) => void
 }) {
   const inputRef = React.useRef<HTMLInputElement>(null)
   const [pending, startTransition] = React.useTransition()
@@ -100,7 +101,7 @@ function AssetUpload({
       if (result.status === "error") toast.error(result.message)
       if (result.status === "success" && result.data) {
         toast.success(result.message)
-        onUploaded(result.data)
+        onUploaded(result.data, file)
       }
       if (inputRef.current) inputRef.current.value = ""
     })
@@ -139,6 +140,11 @@ export function LibraryItemForm({
   const [state, setState] = React.useState<ActionState>(idleState)
   const [pending, startTransition] = React.useTransition()
   const [programQuery, setProgramQuery] = React.useState("")
+  // The PDF picked in this session (lets us draw its first page without a download).
+  const [localPdf, setLocalPdf] = React.useState<File | null>(null)
+  // True while the cover is one we generated, so a new PDF may replace it.
+  const [coverIsAuto, setCoverIsAuto] = React.useState(false)
+  const [generatingCover, startCoverTransition] = React.useTransition()
 
   const kind = form.watch("kind")
   const fileName = form.watch("fileName")
@@ -148,6 +154,32 @@ export function LibraryItemForm({
   const filteredPrograms = programs.filter((program) =>
     program.title.toLowerCase().includes(programQuery.trim().toLowerCase())
   )
+
+  const savedPdfUrl =
+    itemId && defaultValues.kind === "FILE" && defaultValues.fileKey && fileKey === defaultValues.fileKey
+      ? `/library/${itemId}/file`
+      : null
+  const coverSource = localPdf ?? savedPdfUrl
+
+  const generateCover = (source: File | string, { quiet = false } = {}) => {
+    startCoverTransition(async () => {
+      try {
+        const blob = await renderFirstPageCover(source)
+        const formData = new FormData()
+        formData.set("file", new File([blob], "cover.jpg", { type: "image/jpeg" }))
+        formData.set("target", "cover")
+        const result = await uploadLibraryAssetAction(idleState, formData)
+        if (result.status !== "success" || !result.data?.url) {
+          throw new Error(result.status === "error" ? result.message : "Upload failed")
+        }
+        form.setValue("coverUrl", result.data.url, { shouldDirty: true })
+        setCoverIsAuto(true)
+        if (!quiet) toast.success("Cover created from the first page.")
+      } catch {
+        toast.error("Couldn't create a cover from the first page. You can upload one instead.")
+      }
+    })
+  }
 
   const onSubmit = form.handleSubmit((values) => {
     const formData = new FormData()
@@ -232,7 +264,11 @@ export function LibraryItemForm({
                 <FormItem>
                   <FormLabel>Cover image</FormLabel>
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
-                    {coverUrl ? (
+                    {generatingCover ? (
+                      <div className="flex h-28 w-20 shrink-0 items-center justify-center rounded-md border bg-muted">
+                        <Loader2 className="size-4 animate-spin text-muted-foreground" />
+                      </div>
+                    ) : coverUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
                         src={coverUrl}
@@ -242,29 +278,63 @@ export function LibraryItemForm({
                     ) : null}
                     <div className="flex flex-1 flex-col gap-2">
                       <FormControl>
-                        <Input placeholder="https://… or upload an image" {...field} />
+                        <Input
+                          placeholder="https://… or upload an image"
+                          {...field}
+                          onChange={(event) => {
+                            setCoverIsAuto(false)
+                            field.onChange(event)
+                          }}
+                        />
                       </FormControl>
-                      <div className="flex gap-2">
+                      <div className="flex flex-wrap gap-2">
+                        {kind === "FILE" ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={!coverSource || generatingCover}
+                            title={coverSource ? undefined : "Upload the book's PDF first"}
+                            onClick={() => coverSource && generateCover(coverSource)}
+                          >
+                            {generatingCover ? (
+                              <Loader2 className="size-4 animate-spin" />
+                            ) : (
+                              <FileImage />
+                            )}
+                            Use first page
+                          </Button>
+                        ) : null}
                         <AssetUpload
                           target="cover"
                           accept="image/png,image/jpeg,image/webp,image/gif"
                           label="Upload cover"
-                          onUploaded={(data) =>
+                          onUploaded={(data) => {
+                            setCoverIsAuto(false)
                             form.setValue("coverUrl", data.url ?? "", { shouldDirty: true })
-                          }
+                          }}
                         />
                         {coverUrl ? (
                           <Button
                             type="button"
                             variant="ghost"
                             size="sm"
-                            onClick={() => form.setValue("coverUrl", "", { shouldDirty: true })}
+                            onClick={() => {
+                              setCoverIsAuto(false)
+                              form.setValue("coverUrl", "", { shouldDirty: true })
+                            }}
                           >
                             <X />
                             Remove
                           </Button>
                         ) : null}
                       </div>
+                      {kind === "FILE" ? (
+                        <FormDescription>
+                          Leave empty and the book&apos;s first page becomes the cover when you
+                          upload the PDF.
+                        </FormDescription>
+                      ) : null}
                     </div>
                   </div>
                   <FormMessage />
@@ -339,10 +409,15 @@ export function LibraryItemForm({
                         target="file"
                         accept="application/pdf,.pdf"
                         label={fileKey ? "Replace PDF" : "Upload PDF"}
-                        onUploaded={(data) => {
+                        onUploaded={(data, file) => {
                           form.setValue("fileKey", data.key, { shouldDirty: true })
                           form.setValue("fileName", data.fileName, { shouldDirty: true })
                           form.clearErrors("fileKey")
+                          setLocalPdf(file)
+                          // Use the first page as the cover unless one was chosen by hand.
+                          if (!form.getValues("coverUrl") || coverIsAuto) {
+                            generateCover(file, { quiet: true })
+                          }
                         }}
                       />
                       {fileKey ? (
