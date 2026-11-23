@@ -1,15 +1,19 @@
 "use client"
 
 import * as React from "react"
+import Link from "next/link"
 import {
+  ArrowLeft,
   ChevronLeft,
   ChevronRight,
+  Info,
   Loader2,
   Maximize,
   Minimize,
   MoveHorizontal,
   PanelLeft,
   ShieldAlert,
+  ShieldCheck,
   ZoomIn,
   ZoomOut,
 } from "lucide-react"
@@ -36,16 +40,45 @@ type Size = { width: number; height: number }
  * margin footer with the reader's identity, drawn into the canvas pixels. This
  * deters casual copying; it cannot stop screenshots.
  */
+export type PdfViewerInfo = {
+  author?: string | null
+  source?: string | null
+  description?: string | null
+  copyrightNote?: string | null
+}
+
 export function PdfViewer({
   src,
   title,
   watermark,
+  backHref,
+  info,
 }: {
   src: string
   title: string
   watermark: string
+  backHref?: string
+  info?: PdfViewerInfo
 }) {
   const rootRef = React.useRef<HTMLDivElement>(null)
+  // Height that fills the window below the reader's top edge (null until measured).
+  const [fillHeight, setFillHeight] = React.useState<number | null>(null)
+
+  React.useEffect(() => {
+    const measure = () => {
+      const el = rootRef.current
+      if (!el || document.fullscreenElement) return
+      const top = el.getBoundingClientRect().top + window.scrollY
+      const bottomGap = window.innerWidth >= 768 ? 24 : 16
+      setFillHeight(Math.max(360, Math.floor(window.innerHeight - top - bottomGap)))
+    }
+    const frame = requestAnimationFrame(measure)
+    window.addEventListener("resize", measure)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener("resize", measure)
+    }
+  }, [])
   const scrollRef = React.useRef<HTMLDivElement>(null)
   const pageRefs = React.useRef<(HTMLDivElement | null)[]>([])
 
@@ -60,6 +93,7 @@ export function PdfViewer({
   const [pageDraft, setPageDraft] = React.useState<string | null>(null)
   const [fullscreen, setFullscreen] = React.useState(false)
   const [sidebarOpen, setSidebarOpen] = React.useState(false)
+  const [infoOpen, setInfoOpen] = React.useState(false)
   const [sidebarTab, setSidebarTab] = React.useState<"contents" | "pages">("pages")
   const [outline, setOutline] = React.useState<OutlineNode[]>([])
   const currentPageRef = React.useRef(1)
@@ -196,6 +230,7 @@ export function PdfViewer({
   React.useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const key = event.key.toLowerCase()
+      if (key === "escape") setInfoOpen(false)
       if ((event.ctrlKey || event.metaKey) && (key === "s" || key === "p")) {
         event.preventDefault()
         toast.info("Downloading and printing are disabled for library books.")
@@ -230,12 +265,20 @@ export function PdfViewer({
       onDragStart={(event) => event.preventDefault()}
       className={cn(
         "flex flex-col overflow-hidden border bg-muted select-none",
-        fullscreen ? "h-screen w-screen" : "h-[calc(100dvh-11rem)] min-h-[420px] rounded-xl"
+        fullscreen ? "h-screen w-screen" : "h-[calc(100dvh-7rem)] min-h-[360px] rounded-xl"
       )}
+      style={!fullscreen && fillHeight ? { height: fillHeight } : undefined}
     >
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center gap-1 border-b bg-background px-2 py-1.5">
+      <div className="relative z-30 flex flex-wrap items-center gap-1 border-b bg-background px-2 py-1.5">
         <div className="flex items-center gap-1">
+          {backHref ? (
+            <Button asChild variant="ghost" size="icon-sm">
+              <Link href={backHref} aria-label="Back to e-library" title="Back to e-library">
+                <ArrowLeft />
+              </Link>
+            </Button>
+          ) : null}
           <Button
             variant={sidebarOpen ? "secondary" : "ghost"}
             size="icon-sm"
@@ -287,11 +330,48 @@ export function PdfViewer({
           </Button>
         </div>
 
-        <div className="mx-auto hidden min-w-0 truncate px-2 text-sm font-medium md:block">
+        <h1
+          className="mx-auto hidden min-w-0 flex-1 truncate px-2 text-center text-sm font-medium sm:block"
+          title={title}
+        >
           {title}
-        </div>
+        </h1>
 
-        <div className="ml-auto flex items-center gap-1 md:ml-0">
+        <div className="ml-auto flex items-center gap-1 sm:ml-0">
+          <Button
+            variant={infoOpen ? "secondary" : "ghost"}
+            size="icon-sm"
+            aria-label="About this book"
+            aria-expanded={infoOpen}
+            title="About this book"
+            onClick={() => setInfoOpen((open) => !open)}
+          >
+            <Info />
+          </Button>
+          {infoOpen ? (
+            <div
+              role="dialog"
+              aria-label="About this book"
+              className="absolute top-full right-2 z-30 mt-1 w-80 max-w-[calc(100%-1rem)] space-y-2 rounded-lg border bg-popover p-3 text-sm text-popover-foreground shadow-md"
+            >
+              <p className="font-medium leading-snug">{title}</p>
+              {info?.author ? <p className="text-muted-foreground">{info.author}</p> : null}
+              {info?.source ? <p className="text-xs text-muted-foreground">{info.source}</p> : null}
+              {info?.description ? (
+                <p className="max-h-48 overflow-y-auto whitespace-pre-line text-muted-foreground">
+                  {info.description}
+                </p>
+              ) : null}
+              {info?.copyrightNote ? (
+                <p className="text-xs text-muted-foreground">{info.copyrightNote}</p>
+              ) : null}
+              <p className="flex gap-1.5 border-t pt-2 text-xs text-muted-foreground">
+                <ShieldCheck className="mt-0.5 size-3.5 shrink-0" />
+                For your personal study only. Pages are marked with your name; do not copy or
+                share this book.
+              </p>
+            </div>
+          ) : null}
           <Button
             variant="ghost"
             size="icon-sm"

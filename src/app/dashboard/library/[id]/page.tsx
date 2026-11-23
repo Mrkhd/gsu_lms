@@ -1,6 +1,6 @@
 import Link from "next/link"
 import { notFound } from "next/navigation"
-import { ArrowLeft, ExternalLink, ShieldCheck } from "lucide-react"
+import { ArrowLeft, ExternalLink } from "lucide-react"
 
 import { PdfViewer } from "@/components/library/pdf-viewer"
 import { externalHost } from "@/components/library-card"
@@ -31,6 +31,25 @@ export default async function LibraryItemPage({ params }: { params: Promise<{ id
   const isReader = item.kind === "FILE" && item.hasFile
   const watermark = `${fullName(user, user.email)} · ${user.email} · ${formatShortDate(new Date())}`
 
+  // Hosted books: the reader is the whole page. Title, back button and book
+  // details live in its toolbar so the pages get the full height.
+  if (isReader) {
+    return (
+      <PdfViewer
+        src={`/library/${item.id}/file`}
+        title={item.title}
+        watermark={watermark}
+        backHref="/dashboard/library"
+        info={{
+          author: item.author,
+          source: item.source,
+          description: item.description,
+          copyrightNote: item.copyrightNote,
+        }}
+      />
+    )
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex items-start gap-3">
@@ -39,14 +58,12 @@ export default async function LibraryItemPage({ params }: { params: Promise<{ id
             <ArrowLeft />
           </Link>
         </Button>
-        {!isReader ? (
-          <Thumbnail
-            src={item.coverUrl}
-            alt={item.title}
-            seed={item.id}
-            className="aspect-[3/4] w-24 shrink-0 rounded-lg border"
-          />
-        ) : null}
+        <Thumbnail
+          src={item.coverUrl}
+          alt={item.title}
+          seed={item.id}
+          className="aspect-[3/4] w-24 shrink-0 rounded-lg border"
+        />
         <div className="min-w-0 flex-1 space-y-1.5">
           <h1 className="text-xl leading-tight font-semibold tracking-tight sm:text-2xl">
             {item.title}
@@ -75,17 +92,6 @@ export default async function LibraryItemPage({ params }: { params: Promise<{ id
           ) : null}
         </div>
       </div>
-
-      {isReader ? (
-        <div className="space-y-2">
-          <PdfViewer src={`/library/${item.id}/file`} title={item.title} watermark={watermark} />
-          <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <ShieldCheck className="size-3.5 shrink-0" />
-            For your personal study only. Pages are marked with your name; do not copy or share
-            this book.
-          </p>
-        </div>
-      ) : null}
 
       {item.kind === "EXTERNAL" && item.externalUrl ? (
         <Card>
