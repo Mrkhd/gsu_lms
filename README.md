@@ -1,156 +1,146 @@
 # GSU Postgraduate — Learning Platform
 
-A clean, modern, standalone Learning Management System focused on the useful core of Tutor LMS
-without cloning it: **courses, bundles, time-limited access, lessons, progress and a simple
-admin/instructor experience**.
-
-Built to be extended — access, payments and content storage are abstracted so new capabilities can
-be added without a rewrite.
+A standalone Learning Management System for Galmudug State University's postgraduate programs.
+Degree **programs** are split into **semesters**; each semester is a package of courses that an
+admin assigns to a student for a limited time. Students work through lessons and assignments on a
+weekly schedule, and instructors grade work and talk to students through course chat and email.
 
 ---
 
-## University configuration (4-semester programs, pay per semester)
+## How the university model works
 
-The platform is configured for a university model:
+- A **Program** (e.g. *Master of Computer Science*) has 4 semesters by default.
+- Each semester is a **semester package** (a `bundle` of courses), linked to the program through
+  `program_semesters` with a semester number and title.
+- An **admin assigns** a student to a program + semester (Admin → Enrollments). This creates a
+  semester enrollment with an access window (`accessDurationDays`, e.g. 120 days) and one course
+  enrollment per course in that semester. Unassigned semesters stay locked.
+- Assigning any semester registers the student in the program (`program_enrollments`);
+  `currentSemester` only ever moves forward.
+- Students can sign up themselves at `/register`, but they get no course access until an admin
+  assigns them a semester.
 
-- A **Program** (e.g. `BSc Computer Science`) is made of **4 semesters** by default.
-- Each **semester is a purchasable package** (a course package / `Bundle`) mapped to the program
-  via `program_semesters`, with a semester number and title.
-- Students **pay per semester** — buying a semester unlocks that semester's courses for one term
-  (`accessDurationDays`, e.g. 120 days). Unpaid semesters stay locked.
-- Paying for any semester **auto-registers** the student in the program (`program_enrollments`),
-  and `currentSemester` advances to the highest semester paid.
-- Paying for an earlier semester afterwards unlocks it without moving the programme backwards.
-
-Because a semester is just a course package with an access window, the feature reuses the existing,
-verified **order → payment → enrollment → access** pipeline. No course records are duplicated and no
-parallel e-commerce code was added.
-
-| Surface | Where |
-| ------- | ----- |
-| Public program catalog + detail (per-semester "Pay" buttons) | `/programs`, `/programs/[slug]` |
-| Student program progress + pay unpaid semesters | `/dashboard/program` |
-| Admin program builder (semester → package mapping) | `/admin/programs` |
-
-> Semester packages are managed under **Admin → Semester packages** (the `Bundles` screen); the
-> admin program builder then assigns one package to each semester.
+> The schema still contains `orders` / `order_items` tables (shown on the admin dashboard and
+> student list), but there is currently **no checkout or payment flow** — access is granted by
+> admins.
 
 ---
 
 ## Tech stack
 
-| Concern        | Choice                                              |
-| -------------- | --------------------------------------------------- |
-| Framework      | Next.js 16 (App Router, Server Components)          |
-| Language       | TypeScript (strict)                                 |
-| Database       | Cloudflare D1 (SQLite) + Drizzle ORM                |
-| Object storage | Cloudflare R2 (videos, PDFs)                        |
-| Deployment     | Cloudflare Workers via vinext + `@cloudflare/vite-plugin` |
-| UI             | shadcn/ui + Tailwind CSS v4 + Lucide icons          |
-| Forms          | React Hook Form (complex forms) + Server Actions    |
-| Validation     | Zod (server-authoritative)                          |
-| Auth           | JWT sessions in httpOnly cookies (`jose`) + bcrypt  |
-| Payments       | Provider interface with a built-in **mock** provider |
-| Drag & drop    | `@dnd-kit` (curriculum + lesson reordering)         |
-| Charts         | Recharts via shadcn `chart`                         |
+| Concern        | Choice                                                      |
+| -------------- | ----------------------------------------------------------- |
+| Framework      | Next.js 16 (App Router, Server Components, Server Actions)  |
+| Language       | TypeScript (strict)                                         |
+| Database       | SQLite file via `better-sqlite3` + Drizzle ORM (WAL mode)   |
+| File storage   | Local disk (`MEDIA_DIR`, default `./data/media`)            |
+| Hosting        | Node.js server (e.g. VPS behind nginx, run by systemd)      |
+| UI             | shadcn/ui + Tailwind CSS v4 + Lucide icons                  |
+| Forms          | React Hook Form + Server Actions                            |
+| Validation     | Zod (server-authoritative)                                  |
+| Auth           | JWT session in an httpOnly cookie (`jose`) + bcrypt         |
+| Email          | Resend (outgoing + inbound webhook)                         |
+| Drag & drop    | `@dnd-kit` (curriculum + lesson reordering)                 |
+| Charts         | Recharts via shadcn `chart`                                 |
 
-> **Note:** this project targets **Next.js 16**, which renamed `middleware` to `proxy`, made
-> `params`/`searchParams`/`cookies()`/`headers()` asynchronous, and removed `next lint`. The code
-> follows those conventions — see `src/proxy.ts` for the auth gate.
+> **Next.js 16 note:** `middleware` is now `proxy` (see `src/proxy.ts`), `params` /
+> `searchParams` / `cookies()` / `headers()` are async, and `next lint` is gone. Read
+> `node_modules/next/dist/docs/` before relying on older Next.js knowledge.
 
 ---
 
 ## Quick start
 
-This app runs on **Cloudflare Workers**, using **D1** for data and **R2** for media, via
-[vinext](https://vinext.dev).
-
 ```bash
-# 1. Install dependencies
 npm install
-
-# 2. Apply the schema + demo data to a local D1 (no Cloudflare account needed)
-npm run db:migrate:local    # wrangler d1 execute --local (drizzle/migrations)
-npm run db:seed:local       # generates + applies drizzle/seed.sql locally
-
-# 3. Run
-npm run dev:vinext          # Vite + workerd with local D1 + R2 (http://localhost:3001)
-
-# Optional: run the production Worker locally
-npm run build
-npm run start:vinext        # wrangler dev on the built output (http://localhost:8787)
+cp .env.example .env.local   # then set SESSION_SECRET (and Resend keys if you need email)
+npm run db:setup             # apply migrations + load demo data into ./data/lms.db
+npm run dev                  # http://localhost:3000
 ```
 
-`npm run dev` / `npm run build:next` still run the plain Next.js dev/build (no Cloudflare bindings),
-but the app targets Cloudflare — use `dev:vinext` for real development.
+`npm run db:seed` **deletes the contents of almost every table** (users, enrollments, submissions,
+messages, forms…) before loading demo data — never run it against a database with real data.
 
-## Deploy to Cloudflare
+### Environment variables
 
-```bash
-# One-time provisioning
-npx wrangler d1 create gsu-postgraduate        # copy database_id into wrangler.jsonc
-npx wrangler r2 bucket create gsu-postgraduate-media
-npx wrangler secret put SESSION_SECRET
+| Variable                | Purpose                                                          |
+| ----------------------- | ---------------------------------------------------------------- |
+| `DATABASE_PATH`         | SQLite file (default `./data/lms.db`)                            |
+| `MEDIA_DIR`             | Upload directory (default `./data/media`)                        |
+| `SESSION_SECRET`        | Signs session JWTs — **must** be set to a long random value in production |
+| `NEXT_PUBLIC_APP_URL`   | Public URL used in emails and absolute links                     |
+| `RESEND_API_KEY`        | Enables outgoing email (welcome, notifications, instructor email) |
+| `EMAIL_FROM`            | Sender address on a Resend-verified domain                       |
+| `EMAIL_DOMAIN`          | Domain for instructor addresses (`<firstname>@EMAIL_DOMAIN`)     |
+| `RESEND_WEBHOOK_SECRET` | Verifies the inbound email webhook (`/api/email/inbound`)        |
 
-# Apply schema + optional demo data to the remote D1
-npm run db:migrate:remote
-npm run db:seed:remote
-
-# Build and deploy
-npm run build
-npm run deploy
-```
-
-Bindings are declared in `wrangler.jsonc` (`DB` = D1, `BUCKET` = R2) and read at runtime via
-`import { env } from "cloudflare:workers"` (see `src/db/client.ts` and `src/db/storage.ts`).
-
-### Storage (R2)
-
-Lesson videos and PDFs can be uploaded from the course builder (the file pickers next to *Video URL*
-/ *PDF URL*). Uploads go through `uploadMediaAction` into the `BUCKET` binding, and are served by the
-authenticated route `src/app/media/[...key]/route.ts`. You can still paste external URLs (YouTube,
-Vimeo, etc.) — video embeds handle those automatically.
+Without `RESEND_API_KEY`, email sending is skipped. Set `RESEND_WEBHOOK_SECRET` in production —
+without it the inbound webhook does not check signatures.
 
 ### Demo accounts (after seeding)
 
-| Role       | Email                   | Password      |
-| ---------- | ----------------------- | ------------- |
-| Admin      | `admin@lms.test`        | `password123` |
-| Instructor | `instructor@lms.test`   | `password123` |
-| Student    | `student@lms.test`      | `password123` |
+| Role       | Email                 | Password      |
+| ---------- | --------------------- | ------------- |
+| Admin      | `admin@lms.test`      | `password123` |
+| Instructor | `instructor@gsu.edu`  | `password123` |
+| Student    | `student@lms.test`    | `password123` |
+| Student    | `student2@lms.test`   | `password123` |
 
-The seed creates a **`BSc Computer Science`** program with 4 semesters (each a $1,200 semester
-package of 3 courses). The demo student is registered in the program with **Semester 1 paid**
-(Semesters 2–4 locked) to demonstrate pay-per-semester. They also own the Web Development Bundle,
-have partial progress in *JavaScript Fundamentals*, and have an **expired** enrollment in
-*Python for Beginners* to demonstrate the access rules.
+The seed creates 12 GSU postgraduate programs (4 semesters × 2 courses each), grouped into faculty
+categories. `student@lms.test` is assigned **Semester 1** of *Master of Science in Public Health*
+for 120 days. It also publishes a public *50% Scholarship Application* form at `/forms/scholarship`.
 
 ---
 
-## Feature map
+## Deployment (VPS)
+
+```bash
+npm ci
+npm run build
+npm run db:migrate      # applies any new files in drizzle/migrations
+npm run start           # next start (port 3000 by default)
+```
+
+- Run `npm run start` under systemd with an `EnvironmentFile` holding the variables above.
+- Put nginx in front and set `client_max_body_size` to at least **100m** — Server Actions accept
+  uploads up to 100 MB (`next.config.ts`).
+- Back up **`data/`**: it holds both the SQLite database (`lms.db` plus `-wal`/`-shm`) and all
+  uploaded files.
+
+---
+
+## Features
 
 **Public**
-- `/` landing page, `/programs` catalog, `/courses` catalog (search · category · sort · pagination), `/bundles`
-- `/programs/[slug]` — 4-semester overview with per-semester price, courses and **Pay for Semester N**
-- `/courses/[slug]` — price, **access duration**, curriculum, requirements, instructor, reviews
-- `/bundles/[slug]` — included courses, individual value vs bundle price, savings
+- `/` landing page (with the GSU brochure), `/programs`, `/courses` (search, category, sort,
+  pagination), `/bundles`
+- `/programs/[slug]`, `/courses/[slug]`, `/bundles/[slug]` detail pages
+- `/forms/[slug]` — public forms (e.g. scholarship applications), no sign-in required
+- `/register`, `/login`
 
-**Student** (`/dashboard`)
-- Overview with continue-learning, progress and stats
-- My program (semester progress, pay unpaid semesters), my courses (progress + access expiry + renew),
-  semester packages, orders (with "Pay now"), profile
-- `/checkout/[course|bundle]/[slug]` → order → payment → instant access
-- `/learn/[courseSlug]/[lessonId]` — sidebar curriculum, video/text/PDF lessons, prev/next,
-  mark complete, resume, live expiry indicator; blocked with a **Renew access** screen when expired
+**Student** (`/dashboard`, `/learn`)
+- Overview, my program (semester progress), my courses (progress + access expiry), semesters,
+  notifications, profile + change password
+- `/learn/[courseSlug]/[lessonId]` — curriculum sidebar, video / text / PDF / DOCX lessons,
+  prev/next, mark complete, resume, expiry indicator; a blocked screen when access is missing,
+  expired, cancelled or locked
+- `/learn/[courseSlug]/assignments` — PDF submissions, grades, rubric feedback
+- `/learn/[courseSlug]/chat` — course group chat and a direct chat with the instructor
 
 **Instructor** (`/instructor`)
-- Dashboard, course list, course builder (basic info + drag-and-drop curriculum), enrolled students
+- Dashboard, my courses, course builder (details + drag-and-drop curriculum, file uploads,
+  release dates)
+- Assignments with grading rubrics (default preset available) and per-criterion grading
+- Enrolled students, email one or all students, course chat, inbox for inbound email
 
 **Admin** (`/admin`)
-- Dashboard with stats, revenue chart and recent orders
-- Programs (4-semester builder), Courses, Semester packages/Bundles, Categories
-- Students, Instructors (create users, change roles, suspend/delete)
-- Orders (view/refund/cancel), Enrollments (grant/edit/revoke), Settings
+- Dashboard with stats and chart
+- Programs (semester builder), Courses, Semester packages, Categories, Forms (builder + responses)
+- Students and Instructors: create accounts (sends a welcome email), change role, suspend, delete
+- Enrollments: assign a semester, edit or revoke it, extend expired course access, lock or unlock
+  a course for a student, reset progress
+- CSV export on every admin table (`/admin/export/[type]`) and for form responses
+- Settings
 
 ---
 
@@ -159,115 +149,116 @@ have partial progress in *JavaScript Fundamentals*, and have an **expired** enro
 ```
 src/
 ├── app/                    # App Router routes (route groups: (marketing), (auth))
+│   ├── api/                # chat polling + Resend inbound webhook
+│   ├── media/[...key]/     # access-checked file serving (supports Range requests)
+│   └── submissions/[id]/   # access-checked assignment file serving
 ├── components/
 │   ├── ui/                 # shadcn/ui primitives
-│   ├── admin/              # course + bundle builders, dialogs, tables
-│   ├── learn/              # learning experience + access-blocked screen
+│   ├── admin/              # builders, dialogs, tables, grading
+│   ├── learn/              # learning view, video player, assignments, blocked screen
+│   ├── chat/ instructor/ auth/
 │   └── ...                 # shared UI (cards, header, dashboard shell…)
 ├── db/
-│   ├── schema.ts           # Drizzle schema (SQLite/D1) + relations
-│   ├── client.ts           # getDb() via cloudflare:workers env
-│   ├── storage.ts          # R2 put/get/delete + key helpers
-│   ├── types.ts            # string unions replacing enums
+│   ├── schema.ts           # Drizzle schema (SQLite) + relations
+│   ├── client.ts           # getDb(): one better-sqlite3 connection per process
+│   ├── storage.ts          # disk put/get/delete + key helpers
+│   ├── types.ts            # string unions used instead of enums
 │   └── options.ts          # shared select-option queries
-├── hooks/use-action-form.ts
 ├── lib/
-│   ├── env.ts              # Zod-validated env (bindings + fallback)
-│   ├── auth/               # JWT session, password hashing, RBAC guards
-│   ├── access.ts           # enrollment access rules + grant/merge logic
-│   ├── orders.ts           # order creation, checkout, fulfillment, refunds
-│   ├── payments/           # PaymentProvider interface + mock provider
-│   ├── queries.ts          # reusable read models
+│   ├── env.ts              # Zod-validated environment
+│   ├── auth/               # JWT session, password hashing, role guards
+│   ├── access.ts           # enrollment access rules + grant/sync logic
+│   ├── weeks.ts            # weekly release + assignment gating
+│   ├── chat.ts             # conversations, messages, notifications
+│   ├── email.ts            # Resend client + email templates
+│   ├── queries.ts          # read queries for pages
 │   └── validations/        # Zod schemas
 ├── server/actions/         # "use server" mutations (the only write path)
-└── proxy.ts                # Next 16 auth proxy (was middleware)
+└── proxy.ts                # quick cookie check before pages (Next 16 "proxy")
+scripts/                    # migrate.mjs, seed.mjs, apply-seed.mjs
+drizzle/migrations/         # SQL migrations (generated by drizzle-kit)
 ```
 
-### Data model (Cloudflare D1 / SQLite)
+### Data model
 
 `users` · `profiles` · `course_categories` · `courses` · `course_sections` · `lessons` ·
 `bundles` · `bundle_courses` · `programs` · `program_semesters` · `program_enrollments` ·
-`enrollments` · `bundle_enrollments` · `lesson_progress` ·
-`orders` · `order_items` · `reviews` · `notifications`
+`enrollments` · `bundle_enrollments` · `course_locks` · `lesson_progress` · `reviews` ·
+`assignments` · `assignment_submissions` · `conversations` · `messages` · `notifications` ·
+`forms` · `form_submissions` · `inbound_emails` · `orders` · `order_items` (unused)
 
-Indexes and unique constraints are defined on `users.email`, `courses.slug`, `bundles.slug`,
-`programs.slug`, `program_semesters.(program_id, number)`, `enrollments.(student_id, course_id)`,
-`enrollments.expires_at`, `orders.status`, etc. See `src/db/schema.ts`.
+### Access control
 
-### Access control (the heart of the system)
-
-A single rule is enforced **everywhere, server-side**:
+One rule decides course access, always on the server (`src/lib/access.ts`):
 
 ```text
-enrollment.status === ACTIVE  AND  (expires_at IS NULL OR expires_at > NOW())
+no course lock  AND  enrollment.status === ACTIVE  AND  (expires_at IS NULL OR expires_at > NOW())
 ```
 
-- `src/lib/access.ts` implements it (`getCourseAccess`, `getBundleAccess`, `isEnrollmentActive`).
-- `src/lib/auth/server.ts` holds page guards (`requireUser`, `requireRole`, `requireAdmin`,
-  `requireInstructor`) and action guards.
-- `src/proxy.ts` is an **optimistic** gate only (cookie/JWT). Real authorization is always
-  re-checked inside pages and every server action — never trust the client or a URL.
+- `src/lib/auth/server.ts` has the page guards (`requireUser`, `requireRole`, `requireAdmin`,
+  `requireInstructor`) and action guards (`requireActionUser`, `requireActionRole`).
+  `canManageCourse` limits instructors to their own courses.
+- `src/proxy.ts` only does a quick cookie/JWT check and role redirect. Every page, server action
+  and file route checks permissions again.
+- Lesson files and submissions are only served to users with access to the course (or its
+  instructor, or an admin).
 
-### Time-limited access
+### Access windows
 
-- Products store an `accessDurationDays` (`null` = lifetime).
-- The **expiry is written onto the enrollment** at grant time, so later product changes never
-  affect existing students (6 months → 12 months leaves old purchases untouched).
-- Repeated grants use the rule: **lifetime wins, otherwise the later expiry wins** — so buying a
-  bundle never shortens access a student already owns.
+- Courses, semesters and programs store `accessDurationDays` (`null` = lifetime).
+- The expiry is **written onto the enrollment** when access is granted, so later changes to a
+  course or semester don't affect existing students.
+- Granting access again: lifetime wins, otherwise the later expiry wins.
+- A course reached through a semester gets the **earlier** of the course's own duration and the
+  semester's expiry.
+- When a semester's course list changes, `syncBundleCourseEnrollments` adds or removes the derived
+  course enrollments for every student in it.
 
-### Bundle → course derivation
+### Weekly progression
 
-Purchasing a bundle creates a `bundle_enrollment` and then one `enrollment` per included course,
-all sharing the bundle's access window. Course records are never duplicated.
+`src/lib/weeks.ts` drives each student's own schedule:
 
-### Program → semester derivation
+- The week number is read from **section and assignment titles** (`"Week 3 …"`). Renaming a title
+  changes the gating.
+- Week *N* opens `(N − 1) × 7` days after the student's enrollment start.
+- While week *N* is current, it stays locked until all week *N − 1* assignments are submitted.
+  Once a week has passed it stays open.
+- Sections and lessons without a week number can use a fixed `availableAt` release date instead.
 
-When a purchased bundle is a program semester (`program_semesters`), `fulfillOrder` also upserts a
-`program_enrollment` and advances `currentSemester` to the highest semester paid. Semester courses
-unlock through the same bundle → course derivation above, so an unpaid semester's courses return
-`hasAccess: false` and the learning routes show the blocked/expired screen.
+### Email
 
-### Payments
-
-`src/lib/payments/` defines a tiny `PaymentProvider` interface. The MVP ships a `MockPaymentProvider`
-that approves instantly. `src/lib/orders.ts` owns order creation, checkout, idempotent fulfillment
-and refunds; swapping in Stripe/Paddle means implementing the interface and registering it —
-no other file imports a provider SDK.
+- Outgoing (`src/lib/email.ts`): welcome email when an admin creates an account, notification
+  emails (e.g. semester assigned, direct chat messages), and instructor → student emails.
+- Inbound (`/api/email/inbound`): Resend `email.received` webhook. Mail to
+  `<firstname>@EMAIL_DOMAIN` is matched to the instructor with that first name and shown in their
+  inbox.
 
 ---
 
 ## Scripts
 
-| Script                | Purpose                                      |
-| --------------------- | -------------------------------------------- |
-| `npm run dev:vinext`     | Dev server (Vite + workerd, local D1 + R2)     |
-| `npm run build`          | Build the Cloudflare Worker (vinext)          |
-| `npm run start:vinext`   | Run the built Worker locally (wrangler dev)   |
-| `npm run deploy`         | Build + deploy to Cloudflare Workers          |
-| `npm run dev`            | Plain Next.js dev server (no bindings)        |
-| `npm run lint`           | ESLint                                        |
-| `npm run typecheck`      | `tsc --noEmit`                                |
-| `npm run db:generate`    | Generate Drizzle SQL migrations               |
-| `npm run db:seed:generate` | Generate `drizzle/seed.sql` from `scripts/seed.mjs` |
-| `npm run db:migrate:local` / `:remote` | Apply migrations to local/remote D1 |
-| `npm run db:seed:local` / `:remote`    | Seed local/remote D1                |
+| Script                | Purpose                                                     |
+| --------------------- | ----------------------------------------------------------- |
+| `npm run dev`         | Development server                                          |
+| `npm run build`       | Production build                                            |
+| `npm run start`       | Run the production build                                    |
+| `npm run lint`        | ESLint                                                      |
+| `npm run typecheck`   | `tsc --noEmit`                                              |
+| `npm run db:generate` | Generate a SQL migration from `src/db/schema.ts` changes    |
+| `npm run db:migrate`  | Apply pending migrations to `DATABASE_PATH`                 |
+| `npm run db:seed`     | Generate `drizzle/seed.sql` and load it (**wipes existing data**) |
+| `npm run db:setup`    | `db:migrate` + `db:seed`                                    |
+
+There is no automated test suite yet.
 
 ---
 
 ## Security summary
 
-- bcrypt password hashing; JWT session in an `httpOnly`, `sameSite=lax`, `secure`-in-prod cookie.
-- Role-based access control on every page and server action (`ADMIN` / `INSTRUCTOR` / `STUDENT`).
-- Instructors can only manage their own courses (`canManageCourse`).
-- Server-side enrollment verification; protected lessons are never rendered without active access.
-- Zod validation on all mutations; only sanitized fields are exposed to the client.
-- Students cannot reach a course by editing a URL — access is verified on the server.
-
----
-
-## Deliberately out of scope (MVP)
-
-Marketplace features, instructor commissions, subscriptions/memberships, live classes, SCORM/H5P,
-advanced question banks/exams, advanced analytics and affiliates. The abstractions above leave room
-to add these later.
+- bcrypt password hashing; JWT session in an `httpOnly`, `sameSite=lax`, `secure`-in-production
+  cookie (30 days). Suspended users are rejected on every request.
+- Role checks (`ADMIN` / `INSTRUCTOR` / `STUDENT`) on every page and server action.
+- Zod validation on every write; course access is checked on the server, so editing a URL never
+  grants access.
+- Media keys are confined to `MEDIA_DIR` (path traversal is rejected).
+- Inbound email webhook verifies Svix signatures when `RESEND_WEBHOOK_SECRET` is set.
