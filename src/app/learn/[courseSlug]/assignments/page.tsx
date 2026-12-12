@@ -83,7 +83,7 @@ export default async function CourseAssignmentsPage({
         <h1 className="font-heading text-2xl font-semibold">Assignments</h1>
         <p className="text-sm text-muted-foreground">{data.course.title}</p>
       </div>
-      <StudentAssignments assignments={decorated} />
+      <StudentAssignments assignments={decorated} courseSlug={courseSlug} />
     </div>
   )
 }

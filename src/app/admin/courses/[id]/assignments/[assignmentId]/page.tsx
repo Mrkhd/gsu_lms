@@ -11,9 +11,9 @@ export default async function AdminGradeAssignmentPage({
 }: {
   params: Promise<{ id: string; assignmentId: string }>
 }) {
-  await requireAdmin()
+  const user = await requireAdmin()
   const { assignmentId } = await params
   const data = await getAssignmentWithSubmissions(assignmentId)
   if (!data) notFound()
-  return <GradingView data={data} basePath="/admin" />
+  return <GradingView data={data} basePath="/admin" currentUserId={user.id} />
 }

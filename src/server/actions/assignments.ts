@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache"
 import { and, eq } from "drizzle-orm"
 
 import { getDb } from "@/db/client"
-import { assignmentSubmissions, assignments, courses, users } from "@/db/schema"
+import { assignmentSubmissions, assignments, courses, notifications, submissionComments, users } from "@/db/schema"
 import { mediaKey, putObject } from "@/db/storage"
 import { getCourseAccess } from "@/lib/access"
 import { sendNotificationEmail } from "@/lib/email"
@@ -38,9 +38,10 @@ async function assertManageableCourse(courseId: string) {
 }
 
 function refreshCourse(courseId: string, slug: string) {
-  revalidatePath(`/admin/courses/${courseId}`)
-  revalidatePath(`/instructor/courses/${courseId}`)
-  revalidatePath(`/learn/${slug}/assignments`)
+  // "layout" also covers nested pages: grading pages and the inline assignment view.
+  revalidatePath(`/admin/courses/${courseId}`, "layout")
+  revalidatePath(`/instructor/courses/${courseId}`, "layout")
+  revalidatePath(`/learn/${slug}`, "layout")
 }
 
 function isPdf(file: File) {
@@ -189,6 +190,21 @@ export async function submitAssignmentAction(
       )
     }
 
+    // A graded submission is final; replacing it would silently wipe the grade.
+    const [existing] = await db
+      .select({ status: assignmentSubmissions.status })
+      .from(assignmentSubmissions)
+      .where(
+        and(
+          eq(assignmentSubmissions.assignmentId, assignment.id),
+          eq(assignmentSubmissions.studentId, user.id)
+        )
+      )
+      .limit(1)
+    if (existing?.status === "GRADED") {
+      return failure("This submission has been graded and can no longer be changed.")
+    }
+
     const file = formData.get("file")
     if (!(file instanceof File) || file.size === 0) return failure("Choose a PDF file to upload.")
     if (!isPdf(file)) return failure("Please upload a PDF file.")
@@ -252,12 +268,16 @@ export async function gradeSubmissionAction(
         courseId: assignmentSubmissions.courseId,
         assignmentId: assignmentSubmissions.assignmentId,
         studentId: assignmentSubmissions.studentId,
+        status: assignmentSubmissions.status,
       })
       .from(assignmentSubmissions)
       .where(eq(assignmentSubmissions.id, parsed.data.submissionId))
       .limit(1)
     if (!submission) return failure("Submission not found.")
     const { course, user } = await assertManageableCourse(submission.courseId)
+    if (submission.status === "REOPENED") {
+      return failure("The student hasn't uploaded the new attempt yet.")
+    }
 
     const [assignmentInfo] = await db
       .select({ rubric: assignments.rubric, title: assignments.title })
@@ -303,6 +323,154 @@ export async function gradeSubmissionAction(
 
     refreshCourse(course.id, course.slug)
     return success("Grade saved.")
+  } catch (error) {
+    return toActionError(error)
+  }
+}
+
+/**
+ * Moodle's "Allow another attempt": the current attempt (file, grade, feedback) is kept in the
+ * submission's history and the student can upload attempt N+1.
+ */
+export async function allowAnotherAttemptAction(submissionId: string): Promise<ActionState> {
+  try {
+    const db = getDb()
+    const [submission] = await db
+      .select()
+      .from(assignmentSubmissions)
+      .where(eq(assignmentSubmissions.id, submissionId))
+      .limit(1)
+    if (!submission) return failure("Submission not found.")
+    const { course } = await assertManageableCourse(submission.courseId)
+    if (submission.status === "REOPENED") return failure("Another attempt is already open.")
+
+    const finished = {
+      attempt: submission.attempt,
+      fileKey: submission.fileKey,
+      fileName: submission.fileName,
+      submittedAt: submission.submittedAt.getTime(),
+      grade: submission.grade,
+      feedback: submission.feedback,
+      rubricScores: submission.rubricScores ?? null,
+      gradedAt: submission.gradedAt ? submission.gradedAt.getTime() : null,
+      gradedById: submission.gradedById,
+    }
+    await db
+      .update(assignmentSubmissions)
+      .set({
+        previousAttempts: [...submission.previousAttempts, finished],
+        attempt: submission.attempt + 1,
+        status: "REOPENED",
+        grade: null,
+        feedback: null,
+        rubricScores: null,
+        gradedAt: null,
+        gradedById: null,
+        updatedAt: new Date(),
+      })
+      .where(eq(assignmentSubmissions.id, submission.id))
+
+    const [assignment] = await db
+      .select({ title: assignments.title })
+      .from(assignments)
+      .where(eq(assignments.id, submission.assignmentId))
+      .limit(1)
+    await db.insert(notifications).values({
+      userId: submission.studentId,
+      title: "Another attempt allowed",
+      body: `You can submit attempt ${submission.attempt + 1} of ${assignment?.title ?? "your assignment"}.`,
+      url: `/learn/${course.slug}/assignments/${submission.assignmentId}`,
+    })
+
+    refreshCourse(course.id, course.slug)
+    return success(`Attempt ${submission.attempt + 1} opened for the student.`)
+  } catch (error) {
+    return toActionError(error)
+  }
+}
+
+const MAX_COMMENT_LENGTH = 4000
+
+/** Who may read and write a submission's comments: its student, or the course's graders. */
+async function submissionForComment(submissionId: string, user: { id: string; role: string }) {
+  const db = getDb()
+  const [submission] = await db
+    .select({
+      id: assignmentSubmissions.id,
+      studentId: assignmentSubmissions.studentId,
+      courseId: assignmentSubmissions.courseId,
+      assignmentId: assignmentSubmissions.assignmentId,
+      instructorId: courses.instructorId,
+      slug: courses.slug,
+    })
+    .from(assignmentSubmissions)
+    .innerJoin(courses, eq(courses.id, assignmentSubmissions.courseId))
+    .where(eq(assignmentSubmissions.id, submissionId))
+    .limit(1)
+  if (!submission) throw new Error("Submission not found.")
+  const isGrader = user.role === "ADMIN" || submission.instructorId === user.id
+  if (!isGrader) {
+    if (submission.studentId !== user.id) throw new Error("You can't comment on this submission.")
+    const access = await getCourseAccess(user.id, submission.courseId)
+    if (!access.hasAccess) throw new Error("Your access to this course has expired.")
+  }
+  return { submission, isGrader }
+}
+
+export async function addSubmissionCommentAction(
+  submissionId: string,
+  body: string
+): Promise<ActionState> {
+  const user = await requireActionUser()
+  const text = body.trim()
+  if (!text) return failure("Write a comment first.")
+  if (text.length > MAX_COMMENT_LENGTH) return failure("Comments can be up to 4,000 characters.")
+  try {
+    const { submission, isGrader } = await submissionForComment(submissionId, user)
+    const db = getDb()
+    await db.insert(submissionComments).values({ submissionId, authorId: user.id, body: text })
+
+    const [assignment] = await db
+      .select({ title: assignments.title })
+      .from(assignments)
+      .where(eq(assignments.id, submission.assignmentId))
+      .limit(1)
+    const title = assignment?.title ?? "an assignment"
+    // Let the other side know: graders' comments go to the student, students' to the instructor.
+    const recipient = isGrader ? submission.studentId : submission.instructorId
+    if (recipient && recipient !== user.id) {
+      await db.insert(notifications).values({
+        userId: recipient,
+        title: "New submission comment",
+        body: `${text.slice(0, 140)}${text.length > 140 ? "…" : ""} (${title})`,
+        url: isGrader
+          ? `/learn/${submission.slug}/assignments/${submission.assignmentId}`
+          : `/instructor/courses/${submission.courseId}/assignments/${submission.assignmentId}`,
+      })
+    }
+
+    refreshCourse(submission.courseId, submission.slug)
+    return success("Comment added.")
+  } catch (error) {
+    return toActionError(error)
+  }
+}
+
+export async function deleteSubmissionCommentAction(commentId: string): Promise<ActionState> {
+  const user = await requireActionUser()
+  try {
+    const db = getDb()
+    const [comment] = await db
+      .select({ id: submissionComments.id, authorId: submissionComments.authorId, submissionId: submissionComments.submissionId })
+      .from(submissionComments)
+      .where(eq(submissionComments.id, commentId))
+      .limit(1)
+    if (!comment) return failure("Comment not found.")
+    const { submission, isGrader } = await submissionForComment(comment.submissionId, user)
+    if (comment.authorId !== user.id && !isGrader) return failure("You can only delete your own comments.")
+    await db.delete(submissionComments).where(eq(submissionComments.id, comment.id))
+    refreshCourse(submission.courseId, submission.slug)
+    return success("Comment deleted.")
   } catch (error) {
     return toActionError(error)
   }

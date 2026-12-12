@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { CheckCircle2, Clock, FileText, Loader2, Lock, Upload } from "lucide-react"
 import { toast } from "sonner"
@@ -74,7 +75,13 @@ function SubmitForm({
   )
 }
 
-export function StudentAssignments({ assignments }: { assignments: AssignmentWithAccess[] }) {
+export function StudentAssignments({
+  assignments,
+  courseSlug,
+}: {
+  assignments: AssignmentWithAccess[]
+  courseSlug: string
+}) {
   if (assignments.length === 0) {
     return (
       <p className="text-sm text-muted-foreground">No assignments have been set for this course.</p>
@@ -92,7 +99,12 @@ export function StudentAssignments({ assignments }: { assignments: AssignmentWit
             <CardContent className="space-y-3 pt-6">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <p className="font-medium">{assignment.title}</p>
+                  <Link
+                    href={`/learn/${courseSlug}/assignments/${assignment.id}`}
+                    className="font-medium hover:text-primary hover:underline"
+                  >
+                    {assignment.title}
+                  </Link>
                   <p className="flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
                     <span>{assignment.maxPoints} points</span>
                     {assignment.dueAt ? (
@@ -115,6 +127,8 @@ export function StudentAssignments({ assignments }: { assignments: AssignmentWit
                     <CheckCircle2 className="size-3" />
                     Graded
                   </Badge>
+                ) : submission?.status === "REOPENED" ? (
+                  <Badge variant="outline">Attempt {submission.attempt} open</Badge>
                 ) : submission ? (
                   <Badge variant="secondary">Submitted</Badge>
                 ) : (
@@ -186,7 +200,9 @@ export function StudentAssignments({ assignments }: { assignments: AssignmentWit
                       </a>
                     </Button>
                   ) : null}
-                  <SubmitForm assignmentId={assignment.id} hasSubmission={Boolean(submission)} />
+                  {graded ? null : (
+                    <SubmitForm assignmentId={assignment.id} hasSubmission={Boolean(submission)} />
+                  )}
                   {submission ? (
                     <span className="text-xs text-muted-foreground">
                       Submitted {formatDate(submission.submittedAt)}

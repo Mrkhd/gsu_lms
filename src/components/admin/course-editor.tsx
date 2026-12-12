@@ -1,7 +1,7 @@
 import Link from "next/link"
 import { notFound } from "next/navigation"
 import { eq } from "drizzle-orm"
-import { MessageSquare, Users } from "lucide-react"
+import { Eye, MessageSquare, Users } from "lucide-react"
 
 import { ActionButton } from "@/components/action-button"
 import { CourseForm } from "@/components/admin/course-form"
@@ -65,6 +65,12 @@ export async function CourseEditor({
         actions={
           <>
             <StatusBadge status={course.status} />
+            <Button asChild variant="outline" size="sm">
+              <Link href={`/learn/${course.slug}`} title="See the lessons the way students see them">
+                <Eye />
+                Student view
+              </Link>
+            </Button>
             <Button asChild variant="outline" size="sm">
               <Link href={`${basePath}/courses/${course.id}/students`}>
                 <Users />

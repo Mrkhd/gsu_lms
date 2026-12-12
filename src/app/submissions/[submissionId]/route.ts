@@ -6,7 +6,7 @@ import { getObject } from "@/db/storage"
 import { getCurrentUser } from "@/lib/auth/server"
 
 export async function GET(
-  _request: Request,
+  request: Request,
   ctx: { params: Promise<{ submissionId: string }> }
 ) {
   const user = await getCurrentUser()
@@ -21,6 +21,7 @@ export async function GET(
       courseId: assignmentSubmissions.courseId,
       fileKey: assignmentSubmissions.fileKey,
       fileName: assignmentSubmissions.fileName,
+      previousAttempts: assignmentSubmissions.previousAttempts,
     })
     .from(assignmentSubmissions)
     .where(eq(assignmentSubmissions.id, submissionId))
@@ -40,12 +41,21 @@ export async function GET(
 
   if (!allowed) return new Response("Forbidden", { status: 403 })
 
-  const object = await getObject(submission.fileKey)
+  // ?attempt=N serves the file of an earlier attempt.
+  const attemptParam = new URL(request.url).searchParams.get("attempt")
+  let file = { key: submission.fileKey, name: submission.fileName }
+  if (attemptParam) {
+    const earlier = submission.previousAttempts.find((item) => String(item.attempt) === attemptParam)
+    if (!earlier) return new Response("Not found", { status: 404 })
+    file = { key: earlier.fileKey, name: earlier.fileName }
+  }
+
+  const object = await getObject(file.key)
   if (!object) return new Response("Not found", { status: 404 })
 
   const headers = new Headers()
   headers.set("Content-Type", "application/pdf")
-  headers.set("Content-Disposition", `inline; filename="${submission.fileName.replace(/"/g, "")}"`)
+  headers.set("Content-Disposition", `inline; filename="${file.name.replace(/"/g, "")}"`)
   headers.set("Cache-Control", "private, max-age=60")
   headers.set("ETag", object.etag)
 

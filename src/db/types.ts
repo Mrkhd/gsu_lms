@@ -29,8 +29,22 @@ export type EnrollmentStatus = (typeof ENROLLMENT_STATUSES)[number]
 export const PROGRAM_LEVELS = ["Certificate", "Diploma", "Bachelor", "Master"] as const
 export type ProgramLevel = (typeof PROGRAM_LEVELS)[number]
 
-export const SUBMISSION_STATUSES = ["SUBMITTED", "GRADED"] as const
+/** REOPENED: the instructor allowed another attempt; the student hasn't uploaded it yet. */
+export const SUBMISSION_STATUSES = ["SUBMITTED", "GRADED", "REOPENED"] as const
 export type SubmissionStatus = (typeof SUBMISSION_STATUSES)[number]
+
+/** A finished attempt kept on the submission when the instructor allows another one. */
+export type PreviousAttempt = {
+  attempt: number
+  fileKey: string
+  fileName: string
+  submittedAt: number
+  grade: number | null
+  feedback: string | null
+  rubricScores: Record<string, number> | null
+  gradedAt: number | null
+  gradedById: string | null
+}
 
 export const CONVERSATION_TYPES = ["DIRECT", "GROUP"] as const
 export type ConversationType = (typeof CONVERSATION_TYPES)[number]

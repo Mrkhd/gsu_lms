@@ -21,6 +21,7 @@ import {
   orderItems,
   orders,
   profiles,
+  submissionComments,
   programEnrollments,
   programSemesters,
   programs,
@@ -29,7 +30,7 @@ import {
 } from "@/db/schema"
 import type { EnrollmentStatus, LibraryItemKind, PublishStatus, Role, UserStatus } from "@/db/types"
 import { getCourseLocks, getLibraryProgramIds, isEnrollmentActive } from "@/lib/access"
-import { percent } from "@/lib/format"
+import { fullName, initials, percent } from "@/lib/format"
 
 export const PAGE_SIZE = 9
 
@@ -514,6 +515,7 @@ export async function getLearningCourse(studentId: string, slug: string) {
       id: assignment.id,
       title: assignment.title,
       dueAt: assignment.dueAt,
+      availableAt: assignment.availableAt,
       submitted: assignment.submissions.length > 0,
     })),
     now,
@@ -1194,11 +1196,14 @@ export async function getAssignmentWithSubmissions(assignmentId: string) {
     .where(eq(assignmentSubmissions.assignmentId, assignmentId))
     .orderBy(desc(assignmentSubmissions.submittedAt))
 
+  const comments = await getSubmissionComments(rows.map((row) => row.submission.id))
+
   return {
     assignment,
     course,
     submissions: rows.map((row) => ({
       ...row.submission,
+      comments: comments.get(row.submission.id) ?? [],
       student: {
         id: row.studentId,
         email: row.email,
@@ -1245,6 +1250,107 @@ export async function getStudentCourseAssignments(studentId: string, courseId: s
       }
     })
     .sort((a, b) => dueValue(a.dueAt) - dueValue(b.dueAt))
+}
+
+export type SubmissionComment = {
+  id: string
+  body: string
+  createdAt: Date
+  authorId: string
+  authorName: string
+  authorInitials: string
+  authorRole: Role
+}
+
+/** Comments for several submissions at once, oldest first, keyed by submission id. */
+export async function getSubmissionComments(submissionIds: string[]) {
+  const map = new Map<string, SubmissionComment[]>()
+  if (submissionIds.length === 0) return map
+  const rows = await getDb()
+    .select({
+      id: submissionComments.id,
+      submissionId: submissionComments.submissionId,
+      body: submissionComments.body,
+      createdAt: submissionComments.createdAt,
+      authorId: users.id,
+      email: users.email,
+      role: users.role,
+      firstName: profiles.firstName,
+      lastName: profiles.lastName,
+    })
+    .from(submissionComments)
+    .innerJoin(users, eq(users.id, submissionComments.authorId))
+    .leftJoin(profiles, eq(profiles.userId, users.id))
+    .where(inArray(submissionComments.submissionId, submissionIds))
+    .orderBy(asc(submissionComments.createdAt))
+  for (const row of rows) {
+    const list = map.get(row.submissionId) ?? []
+    list.push({
+      id: row.id,
+      body: row.body,
+      createdAt: row.createdAt,
+      authorId: row.authorId,
+      authorName: fullName(row, row.email),
+      authorInitials: initials(row.firstName, row.lastName) || initials(row.email),
+      authorRole: row.role,
+    })
+    map.set(row.submissionId, list)
+  }
+  return map
+}
+
+/** Display names for grader ids (current and earlier attempts). */
+async function getUserNames(ids: string[]) {
+  const map = new Map<string, { name: string; initials: string }>()
+  const unique = [...new Set(ids)]
+  if (unique.length === 0) return map
+  const rows = await getDb()
+    .select({ id: users.id, email: users.email, firstName: profiles.firstName, lastName: profiles.lastName })
+    .from(users)
+    .leftJoin(profiles, eq(profiles.userId, users.id))
+    .where(inArray(users.id, unique))
+  for (const row of rows) {
+    map.set(row.id, {
+      name: fullName(row, row.email),
+      initials: initials(row.firstName, row.lastName) || initials(row.email),
+    })
+  }
+  return map
+}
+
+/** One assignment for the inline student view: instructions, the student's submission and who graded it. */
+export async function getStudentAssignmentDetail(studentId: string, assignmentId: string) {
+  const db = getDb()
+  const [assignment] = await db
+    .select()
+    .from(assignments)
+    .where(eq(assignments.id, assignmentId))
+    .limit(1)
+  if (!assignment) return null
+  const [submission] = await db
+    .select()
+    .from(assignmentSubmissions)
+    .where(
+      and(
+        eq(assignmentSubmissions.assignmentId, assignmentId),
+        eq(assignmentSubmissions.studentId, studentId)
+      )
+    )
+    .limit(1)
+  if (!submission) return { assignment, submission: null, grader: null, comments: [], graders: new Map() }
+  const graders = await getUserNames(
+    [submission.gradedById, ...submission.previousAttempts.map((item) => item.gradedById)].filter(
+      (id): id is string => Boolean(id)
+    )
+  )
+  const comments = (await getSubmissionComments([submission.id])).get(submission.id) ?? []
+  return {
+    assignment,
+    submission,
+    grader: submission.gradedById ? (graders.get(submission.gradedById) ?? null) : null,
+    comments,
+    graders,
+  }
 }
 
 export type StudentAssignmentItem = Awaited<ReturnType<typeof getStudentCourseAssignments>>[number]

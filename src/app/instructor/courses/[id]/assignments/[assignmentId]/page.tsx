@@ -16,5 +16,5 @@ export default async function InstructorGradeAssignmentPage({
   const data = await getAssignmentWithSubmissions(assignmentId)
   if (!data) notFound()
   if (user.role !== "ADMIN" && data.course?.instructorId !== user.id) notFound()
-  return <GradingView data={data} basePath="/instructor" />
+  return <GradingView data={data} basePath="/instructor" currentUserId={user.id} />
 }

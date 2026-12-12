@@ -19,6 +19,7 @@ import type {
   PublishStatus,
   ProgramLevel,
   Role,
+  PreviousAttempt,
   SubmissionStatus,
   ConversationType,
   FormField,
@@ -558,6 +559,13 @@ export const assignmentSubmissions = sqliteTable(
     rubricScores: text("rubric_scores", { mode: "json" }).$type<Record<string, number>>(),
     gradedAt: integer("graded_at", { mode: "timestamp_ms" }),
     gradedById: text("graded_by_id"),
+    /** Current attempt number; goes up each time the instructor allows another attempt. */
+    attempt: integer("attempt").notNull().default(1),
+    /** Earlier attempts, oldest first. */
+    previousAttempts: text("previous_attempts", { mode: "json" })
+      .$type<PreviousAttempt[]>()
+      .notNull()
+      .default([]),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -572,6 +580,30 @@ export const assignmentSubmissions = sqliteTable(
       "cascade"
     ),
     foreignKey({ columns: [t.courseId], foreignColumns: [courses.id], name: "assignment_submissions_course_id_fkey" }).onDelete(
+      "cascade"
+    ),
+  ]
+)
+
+
+/** Comment thread on a submission, shared by the student and the course's graders. */
+export const submissionComments = sqliteTable(
+  "submission_comments",
+  {
+    id: text("id").primaryKey().$defaultFn(cuid),
+    submissionId: text("submission_id").notNull(),
+    authorId: text("author_id").notNull(),
+    body: text("body").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("submission_comments_submission_id_idx").on(t.submissionId),
+    foreignKey({
+      columns: [t.submissionId],
+      foreignColumns: [assignmentSubmissions.id],
+      name: "submission_comments_submission_id_fkey",
+    }).onDelete("cascade"),
+    foreignKey({ columns: [t.authorId], foreignColumns: [users.id], name: "submission_comments_author_id_fkey" }).onDelete(
       "cascade"
     ),
   ]
@@ -874,13 +906,22 @@ export const assignmentsRelations = relations(assignments, ({ one, many }) => ({
   submissions: many(assignmentSubmissions),
 }))
 
-export const assignmentSubmissionsRelations = relations(assignmentSubmissions, ({ one }) => ({
+export const assignmentSubmissionsRelations = relations(assignmentSubmissions, ({ one, many }) => ({
+  comments: many(submissionComments),
   assignment: one(assignments, {
     fields: [assignmentSubmissions.assignmentId],
     references: [assignments.id],
   }),
   student: one(users, { fields: [assignmentSubmissions.studentId], references: [users.id] }),
   course: one(courses, { fields: [assignmentSubmissions.courseId], references: [courses.id] }),
+}))
+
+export const submissionCommentsRelations = relations(submissionComments, ({ one }) => ({
+  submission: one(assignmentSubmissions, {
+    fields: [submissionComments.submissionId],
+    references: [assignmentSubmissions.id],
+  }),
+  author: one(users, { fields: [submissionComments.authorId], references: [users.id] }),
 }))
 
 export const programsRelations = relations(programs, ({ many }) => ({

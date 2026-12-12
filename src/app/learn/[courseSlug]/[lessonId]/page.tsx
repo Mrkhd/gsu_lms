@@ -3,14 +3,12 @@ import { notFound } from "next/navigation"
 import { Lock } from "lucide-react"
 
 import { AccessBlocked } from "@/components/learn/access-blocked"
-import { LearningExperience, type LearningSection } from "@/components/learn/learning-experience"
+import { LearningExperience } from "@/components/learn/learning-experience"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { getCourseAccess } from "@/lib/access"
 import { requireUser } from "@/lib/auth/server"
 import { formatDate } from "@/lib/format"
-import { getLearningCourse } from "@/lib/queries"
-import { sectionAvailability, weekNumberFromTitle } from "@/lib/weeks"
+import { loadLearningShell } from "@/lib/learning-shell"
 
 function LockedBlock({
   title,
@@ -68,11 +66,10 @@ export default async function LessonPage({
 }) {
   const { courseSlug, lessonId } = await params
   const user = await requireUser()
-  const data = await getLearningCourse(user.id, courseSlug)
+  const shell = await loadLearningShell(user, courseSlug)
+  if (!shell) notFound()
+  const { data, access, isStudent, now, weekAccess } = shell
 
-  if (!data) notFound()
-
-  const access = await getCourseAccess(user.id, data.course.id)
   if (!access.hasAccess) {
     return (
       <AccessBlocked
@@ -85,33 +82,6 @@ export default async function LessonPage({
 
   const currentLesson = data.lessons.find((lesson) => lesson.id === lessonId)
   if (!currentLesson) notFound()
-
-  const now = data.now
-  const isStudent = user.role === "STUDENT"
-  const enrollmentStart = access.enrollment?.startedAt ?? new Date(now)
-  const submittedIds = new Set(
-    data.assignments.filter((assignment) => assignment.submitted).map((assignment) => assignment.id)
-  )
-
-  const weekAccess = (sectionTitle: string, sectionAvailableAt: Date | null) => {
-    const week = weekNumberFromTitle(sectionTitle)
-    if (!isStudent) {
-      return {
-        locked: false,
-        reason: null as "time" | "assignment" | null,
-        releaseAt: null,
-        week,
-      }
-    }
-    return sectionAvailability({
-      week,
-      sectionAvailableAt,
-      enrollmentStart,
-      now,
-      allAssignments: data.assignments,
-      submittedIds,
-    })
-  }
 
   const currentSection = data.course.sections.find(
     (section) => section.id === currentLesson.sectionId
@@ -171,66 +141,5 @@ export default async function LessonPage({
     )
   }
 
-  const sections: LearningSection[] = data.course.sections.map((section) => {
-    const state = weekAccess(section.title, section.availableAt ?? null)
-    const week = state.week
-    const sectionAssignments =
-      week === null
-        ? []
-        : data.assignments
-            .filter((assignment) => weekNumberFromTitle(assignment.title) === week)
-            .sort((a, b) => {
-              const aDue = a.dueAt ? a.dueAt.getTime() : Number.POSITIVE_INFINITY
-              const bDue = b.dueAt ? b.dueAt.getTime() : Number.POSITIVE_INFINITY
-              return aDue - bDue
-            })
-            .map((assignment) => ({
-              id: assignment.id,
-              title: assignment.title,
-              submitted: assignment.submitted,
-            }))
-
-    return {
-      id: section.id,
-      title: section.title,
-      availableAt: section.availableAt ? section.availableAt.toISOString() : null,
-      locked: state.locked,
-      lockReason: state.reason,
-      releaseAt: state.releaseAt ? state.releaseAt.toISOString() : null,
-      week,
-      assignments: sectionAssignments,
-      lessons: section.lessons.map((lesson) => {
-        const lessonLock =
-          isStudent && !!lesson.availableAt && lesson.availableAt.getTime() > now
-        return {
-          id: lesson.id,
-          title: lesson.title,
-          type: lesson.type,
-          videoUrl: lesson.videoUrl,
-          content: lesson.content,
-          pdfUrl: lesson.pdfUrl,
-          durationMinutes: lesson.durationMinutes,
-          isPreview: lesson.isPreview,
-          availableAt: lesson.availableAt ? lesson.availableAt.toISOString() : null,
-          locked: state.locked || lessonLock,
-          sectionId: section.id,
-          sectionTitle: section.title,
-          completed: lesson.progress[0]?.completed ?? false,
-        }
-      }),
-    }
-  })
-
-  return (
-    <LearningExperience
-      course={{ id: data.course.id, slug: data.course.slug, title: data.course.title }}
-      sections={sections}
-      currentLessonId={lessonId}
-      progress={data.progress}
-      completed={data.completed}
-      total={data.total}
-      expiresAt={access.enrollment?.expiresAt ? access.enrollment.expiresAt.toISOString() : null}
-      daysLeft={access.daysLeft}
-    />
-  )
+  return <LearningExperience {...shell.shellProps} currentId={lessonId} />
 }
