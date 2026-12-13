@@ -28,6 +28,7 @@ export default async function BundlePage({ params }: { params: Promise<{ slug: s
 
   const user = await getCurrentUser()
   const access = user ? await getBundleAccess(user.id, bundle.id) : null
+  const visibleCourses = bundle.courses.filter(({ course }) => course.status === "PUBLISHED")
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-10">
@@ -47,7 +48,7 @@ export default async function BundlePage({ params }: { params: Promise<{ slug: s
               <p className="text-lg text-muted-foreground">{bundle.shortDescription}</p>
             ) : null}
             <p className="text-sm text-muted-foreground">
-              {bundle._count.courses} {bundle._count.courses === 1 ? "course" : "courses"} included
+              {visibleCourses.length} {visibleCourses.length === 1 ? "course" : "courses"} included
             </p>
           </div>
 
@@ -70,7 +71,7 @@ export default async function BundlePage({ params }: { params: Promise<{ slug: s
           <section className="space-y-4">
             <h2 className="font-heading text-xl font-semibold">Courses in this bundle</h2>
             <ul className="space-y-3">
-              {bundle.courses.map(({ course }) => (
+              {visibleCourses.map(({ course }) => (
                 <li key={course.id}>
                   <Card className="flex-row items-center gap-4 p-3">
                     <Thumbnail
@@ -112,7 +113,7 @@ export default async function BundlePage({ params }: { params: Promise<{ slug: s
               </div>
 
               <ul className="space-y-2 text-sm text-muted-foreground">
-                {bundle.courses.map(({ course }) => (
+                {visibleCourses.map(({ course }) => (
                   <li key={course.id} className="flex items-start gap-2">
                     <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-primary" />
                     {course.title}

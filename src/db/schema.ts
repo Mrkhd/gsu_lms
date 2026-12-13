@@ -107,6 +107,8 @@ export const courses = sqliteTable(
     price: real("price").notNull().default(0),
     accessDurationDays: integer("access_duration_days"),
     status: text("status").$type<PublishStatus>().notNull().default("DRAFT"),
+    /** When set, the student must fully complete this course first. */
+    prerequisiteCourseId: text("prerequisite_course_id"),
     whatYouLearn: text("what_you_learn", { mode: "json" }).$type<string[]>().notNull().default([]),
     requirements: text("requirements", { mode: "json" }).$type<string[]>().notNull().default([]),
     categoryId: text("category_id"),

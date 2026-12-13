@@ -222,6 +222,10 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
                     Sign in
                   </Link>
                 </Button>
+              ) : access?.reason === "PREREQUISITE" ? (
+                <p className="rounded-lg border bg-muted/40 p-3 text-sm text-muted-foreground">
+                  Complete “{access.prerequisite?.title}” to unlock this course.
+                </p>
               ) : access?.reason === "LOCKED" ? (
                 <p className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-muted-foreground">
                   This course is locked by an administrator for your account.

@@ -13,7 +13,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { AssignmentsManager } from "@/components/admin/assignments-manager"
 import { getDb } from "@/db/client"
 import { courses } from "@/db/schema"
-import { getCategoryOptions, getInstructorOptions } from "@/db/options"
+import {
+  getCategoryOptions,
+  getCourseOptions,
+  getInstructorOptions,
+} from "@/db/options"
 import { toNumber } from "@/lib/format"
 import { getCourseAssignments } from "@/lib/queries"
 import { canManageCourse, getCurrentUser } from "@/lib/auth/server"
@@ -30,7 +34,7 @@ export async function CourseEditor({
   if (!user) notFound()
 
   const db = getDb()
-  const [course, categories, instructors, assignments] = await Promise.all([
+  const [course, categories, instructors, assignments, courseOptions] = await Promise.all([
     db.query.courses.findFirst({
       where: eq(courses.id, courseId),
       with: {
@@ -43,6 +47,7 @@ export async function CourseEditor({
     getCategoryOptions(),
     getInstructorOptions(),
     getCourseAssignments(courseId),
+    getCourseOptions(),
   ])
 
   if (!course) notFound()
@@ -169,6 +174,7 @@ export async function CourseEditor({
               thumbnailUrl: course.thumbnailUrl ?? "",
               categoryId: course.categoryId ?? "",
               instructorId: course.instructorId,
+              prerequisiteCourseId: course.prerequisiteCourseId ?? "",
               level: course.level,
               price: String(toNumber(course.price)),
               accessDurationDays:
@@ -181,6 +187,7 @@ export async function CourseEditor({
             }}
             categories={categories}
             instructors={instructorOptions}
+            prerequisiteCourses={courseOptions}
           />
         </TabsContent>
       </Tabs>

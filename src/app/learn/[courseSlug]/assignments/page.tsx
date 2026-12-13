@@ -29,6 +29,11 @@ export default async function CourseAssignmentsPage({
         course={{ slug: data.course.slug, title: data.course.title }}
         reason={access.reason === "ACTIVE" ? "NONE" : access.reason}
         expiresAt={access.enrollment?.expiresAt ?? null}
+        prerequisite={
+          access.prerequisite
+            ? { title: access.prerequisite.title, slug: access.prerequisite.slug }
+            : null
+        }
       />
     )
   }

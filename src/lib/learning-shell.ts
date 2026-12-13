@@ -24,7 +24,13 @@ export async function loadLearningShell(user: ShellUser, courseSlug: string) {
   // without an enrollment and even while the course is a draft. Nothing they do is saved.
   const preview = user.role !== "STUDENT" && canManageCourse(user, data.course)
   const access = preview
-    ? { hasAccess: true, reason: "ACTIVE" as const, daysLeft: null, enrollment: null }
+    ? {
+        hasAccess: true,
+        reason: "ACTIVE" as const,
+        daysLeft: null,
+        enrollment: null,
+        prerequisite: null,
+      }
     : await getCourseAccess(user.id, data.course.id)
 
   const now = data.now

@@ -32,10 +32,16 @@ export default async function ProgramPage({ params }: { params: Promise<{ slug: 
   const user = await getCurrentUser()
   const programAccess = user ? await getProgramAccess(user.id, program.id) : null
 
-  // Only published semesters are shown publicly; draft module bundles stay private.
-  const visibleSemesters = program.semesters.filter(
-    (semester) => semester.bundle.status === "PUBLISHED"
-  )
+  // Only published semesters and courses are shown publicly; drafts stay private.
+  const visibleSemesters = program.semesters
+    .filter((semester) => semester.bundle.status === "PUBLISHED")
+    .map((semester) => ({
+      ...semester,
+      visibleCourses: semester.bundle.courses.filter(
+        ({ course }) => course.status === "PUBLISHED"
+      ),
+    }))
+    .filter((semester) => semester.visibleCourses.length > 0)
 
   const bundleIds = visibleSemesters.map((semester) => semester.bundleId)
   const db = getDb()
@@ -57,7 +63,7 @@ export default async function ProgramPage({ params }: { params: Promise<{ slug: 
   const ownedMap = new Map(owned.map((item) => [item.bundleId, item]))
 
   const totalCourses = visibleSemesters.reduce(
-    (sum, semester) => sum + semester.bundle._count.courses,
+    (sum, semester) => sum + semester.visibleCourses.length,
     0
   )
   return (
@@ -122,7 +128,7 @@ export default async function ProgramPage({ params }: { params: Promise<{ slug: 
               {visibleSemesters.map((semester) => {
                 const bundleEnrollment = ownedMap.get(semester.bundleId) ?? null
                 const isOwned = isEnrollmentActive(bundleEnrollment)
-                const firstCourse = semester.bundle.courses[0]?.course
+                const firstCourse = semester.visibleCourses[0]?.course
                 return (
                   <Card key={semester.id}>
                     <CardContent className="space-y-4 pt-6">
@@ -141,13 +147,13 @@ export default async function ProgramPage({ params }: { params: Promise<{ slug: 
                                 program.accessDurationDays
                             )}
                             {" · "}
-                            {semester.bundle._count.courses} courses
+                            {semester.visibleCourses.length} courses
                           </p>
                         </div>
                       </div>
 
                       <ul className="grid gap-1.5 sm:grid-cols-2">
-                        {semester.bundle.courses.map(({ course }) => (
+                        {semester.visibleCourses.map(({ course }) => (
                           <li key={course.id} className="flex items-center gap-2 text-sm">
                             <BookOpen className="size-3.5 shrink-0 text-muted-foreground" />
                             <span className="truncate">{course.title}</span>

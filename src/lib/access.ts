@@ -1,13 +1,17 @@
-import { and, eq, inArray, notInArray } from "drizzle-orm"
+import { and, count, eq, inArray, notInArray } from "drizzle-orm"
 
 import { getDb } from "@/db/client"
 import {
+  assignmentSubmissions,
+  assignments,
   bundleCourses,
   bundleEnrollments,
   bundles,
   courseLocks,
   courses,
   enrollments,
+  lessonProgress,
+  lessons,
   libraryItemPrograms,
   programEnrollments,
   programSemesters,
@@ -31,7 +35,13 @@ export function isEnrollmentActive(enrollment: EnrollmentWindow | null | undefin
   return true
 }
 
-export type AccessReason = "ACTIVE" | "EXPIRED" | "CANCELLED" | "LOCKED" | "NONE"
+export type AccessReason =
+  | "ACTIVE"
+  | "EXPIRED"
+  | "CANCELLED"
+  | "LOCKED"
+  | "PREREQUISITE"
+  | "NONE"
 
 export type CourseAccess = {
   hasAccess: boolean
@@ -44,6 +54,44 @@ export type CourseAccess = {
     startedAt: Date
     expiresAt: Date | null
   } | null
+  prerequisite: { id: string; title: string; slug: string } | null
+}
+
+/** A course is complete when every lesson is completed and every assignment submitted. */
+export async function isCourseComplete(studentId: string, courseId: string): Promise<boolean> {
+  const db = getDb()
+  const [lessonTotalRow, lessonDoneRow, assignmentTotalRow, assignmentDoneRow] = await Promise.all([
+    db.select({ value: count() }).from(lessons).where(eq(lessons.courseId, courseId)),
+    db
+      .select({ value: count() })
+      .from(lessonProgress)
+      .where(
+        and(
+          eq(lessonProgress.studentId, studentId),
+          eq(lessonProgress.courseId, courseId),
+          eq(lessonProgress.completed, true)
+        )
+      ),
+    db.select({ value: count() }).from(assignments).where(eq(assignments.courseId, courseId)),
+    db
+      .select({ value: count() })
+      .from(assignmentSubmissions)
+      .where(
+        and(
+          eq(assignmentSubmissions.studentId, studentId),
+          eq(assignmentSubmissions.courseId, courseId)
+        )
+      ),
+  ])
+
+  const lessonsTotal = Number(lessonTotalRow[0]?.value ?? 0)
+  const lessonsDone = Number(lessonDoneRow[0]?.value ?? 0)
+  const assignmentsTotal = Number(assignmentTotalRow[0]?.value ?? 0)
+  const assignmentsDone = Number(assignmentDoneRow[0]?.value ?? 0)
+
+  if (lessonsTotal > 0 && lessonsDone < lessonsTotal) return false
+  if (assignmentsTotal > 0 && assignmentsDone < assignmentsTotal) return false
+  return lessonsTotal > 0 || assignmentsTotal > 0
 }
 
 export async function getCourseAccess(
@@ -69,24 +117,59 @@ export async function getCourseAccess(
     .where(and(eq(courseLocks.studentId, studentId), eq(courseLocks.courseId, courseId)))
     .limit(1)
 
+  const [courseRow] = await db
+    .select({ prerequisiteCourseId: courses.prerequisiteCourseId })
+    .from(courses)
+    .where(eq(courses.id, courseId))
+    .limit(1)
+
+  let prerequisite: { id: string; title: string; slug: string } | null = null
+  if (courseRow?.prerequisiteCourseId) {
+    const [prereq] = await db
+      .select({ id: courses.id, title: courses.title, slug: courses.slug })
+      .from(courses)
+      .where(eq(courses.id, courseRow.prerequisiteCourseId))
+      .limit(1)
+    prerequisite = prereq ?? null
+  }
+
   if (lock) {
-    return { hasAccess: false, reason: "LOCKED", daysLeft: 0, enrollment: enrollment ?? null }
+    return {
+      hasAccess: false,
+      reason: "LOCKED",
+      daysLeft: 0,
+      enrollment: enrollment ?? null,
+      prerequisite,
+    }
   }
 
   if (!enrollment) {
-    return { hasAccess: false, reason: "NONE", daysLeft: null, enrollment: null }
+    return { hasAccess: false, reason: "NONE", daysLeft: null, enrollment: null, prerequisite }
   }
   if (enrollment.status === "CANCELLED") {
-    return { hasAccess: false, reason: "CANCELLED", daysLeft: 0, enrollment }
+    return { hasAccess: false, reason: "CANCELLED", daysLeft: 0, enrollment, prerequisite }
   }
   if (!isEnrollmentActive(enrollment)) {
-    return { hasAccess: false, reason: "EXPIRED", daysLeft: 0, enrollment }
+    return { hasAccess: false, reason: "EXPIRED", daysLeft: 0, enrollment, prerequisite }
+  }
+  if (prerequisite) {
+    const complete = await isCourseComplete(studentId, prerequisite.id)
+    if (!complete) {
+      return {
+        hasAccess: false,
+        reason: "PREREQUISITE",
+        daysLeft: 0,
+        enrollment,
+        prerequisite,
+      }
+    }
   }
   return {
     hasAccess: true,
     reason: "ACTIVE",
     daysLeft: daysRemaining(enrollment.expiresAt),
     enrollment,
+    prerequisite,
   }
 }
 
@@ -119,16 +202,18 @@ export async function getBundleAccess(
     )
     .limit(1)
 
-  if (!enrollment) return { hasAccess: false, reason: "NONE", daysLeft: null, enrollment: null }
+  if (!enrollment)
+    return { hasAccess: false, reason: "NONE", daysLeft: null, enrollment: null, prerequisite: null }
   if (enrollment.status === "CANCELLED")
-    return { hasAccess: false, reason: "CANCELLED", daysLeft: 0, enrollment }
+    return { hasAccess: false, reason: "CANCELLED", daysLeft: 0, enrollment, prerequisite: null }
   if (!isEnrollmentActive(enrollment))
-    return { hasAccess: false, reason: "EXPIRED", daysLeft: 0, enrollment }
+    return { hasAccess: false, reason: "EXPIRED", daysLeft: 0, enrollment, prerequisite: null }
   return {
     hasAccess: true,
     reason: "ACTIVE",
     daysLeft: daysRemaining(enrollment.expiresAt),
     enrollment,
+    prerequisite: null,
   }
 }
 

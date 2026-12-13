@@ -37,6 +37,7 @@ export type CourseFormValues = {
   thumbnailUrl: string
   categoryId: string
   instructorId: string
+  prerequisiteCourseId: string
   level: string
   price: string
   accessDurationDays: string
@@ -51,6 +52,7 @@ export function CourseForm({
   defaultValues,
   categories,
   instructors,
+  prerequisiteCourses = [],
   canAssignInstructor,
 }: {
   mode: "create" | "edit"
@@ -58,6 +60,7 @@ export function CourseForm({
   defaultValues: CourseFormValues
   categories: { id: string; name: string }[]
   instructors: { id: string; name: string }[]
+  prerequisiteCourses?: { id: string; title: string }[]
   canAssignInstructor: boolean
 }) {
   const form = useForm<CourseFormValues>({ defaultValues })
@@ -241,8 +244,43 @@ export function CourseForm({
                     <FormMessage />
                   </FormItem>
                 )}
-              />
-            ) : null}
+                />
+              ) : null}
+
+            <FormField
+              control={form.control}
+              name="prerequisiteCourseId"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Prerequisite course</FormLabel>
+                  <Select
+                    value={field.value || "none"}
+                    onValueChange={(value) => field.onChange(value === "none" ? "" : value)}
+                  >
+                    <FormControl>
+                      <SelectTrigger className="w-full">
+                        <SelectValue placeholder="No prerequisite" />
+                      </SelectTrigger>
+                    </FormControl>
+                    <SelectContent>
+                      <SelectItem value="none">No prerequisite</SelectItem>
+                      {prerequisiteCourses
+                        .filter((course) => course.id !== courseId)
+                        .map((course) => (
+                          <SelectItem key={course.id} value={course.id}>
+                            {course.title}
+                          </SelectItem>
+                        ))}
+                    </SelectContent>
+                  </Select>
+                  <FormDescription>
+                    Students must complete this course (all lessons and assignments) before unlocking
+                    this one.
+                  </FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
           </CardContent>
         </Card>
 

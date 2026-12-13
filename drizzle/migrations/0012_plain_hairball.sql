@@ -1,0 +1,1 @@
+ALTER TABLE `courses` ADD `prerequisite_course_id` text;

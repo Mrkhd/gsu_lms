@@ -40,6 +40,7 @@ export const courseSchema = z.object({
   thumbnailUrl: optionalText,
   categoryId: optionalText,
   instructorId: optionalText,
+  prerequisiteCourseId: optionalText,
   level: courseLevelEnum.default("BEGINNER"),
   accessDurationDays: accessDurationField,
   status: courseStatusEnum.default("DRAFT"),

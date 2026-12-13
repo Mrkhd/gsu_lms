@@ -4,16 +4,17 @@ import { ArrowLeft } from "lucide-react"
 import { CourseForm } from "@/components/admin/course-form"
 import { PageHeader } from "@/components/dashboard-shell"
 import { Button } from "@/components/ui/button"
-import { getCategoryOptions, getInstructorOptions } from "@/db/options"
+import { getCategoryOptions, getCourseOptions, getInstructorOptions } from "@/db/options"
 import { requireAdmin } from "@/lib/auth/server"
 
 export const metadata = { title: "New course" }
 
 export default async function NewCoursePage() {
   await requireAdmin()
-  const [categories, instructors] = await Promise.all([
+  const [categories, instructors, courses] = await Promise.all([
     getCategoryOptions(),
     getInstructorOptions(),
+    getCourseOptions(),
   ])
 
   return (
@@ -36,6 +37,7 @@ export default async function NewCoursePage() {
           thumbnailUrl: "",
           categoryId: "",
           instructorId: instructors[0]?.id ?? "",
+          prerequisiteCourseId: "",
           level: "BEGINNER",
           price: "0",
           accessDurationDays: "180",
@@ -44,6 +46,7 @@ export default async function NewCoursePage() {
           requirements: "",
         }}
         categories={categories}
+        prerequisiteCourses={courses}
         instructors={instructors.map((instructor) => ({
           id: instructor.id,
           name:
