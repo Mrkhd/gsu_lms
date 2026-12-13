@@ -227,13 +227,17 @@ export function CourseForm({
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>Instructor</FormLabel>
-                    <Select value={field.value} onValueChange={field.onChange}>
+                    <Select
+                      value={field.value || "none"}
+                      onValueChange={(value) => field.onChange(value === "none" ? "" : value)}
+                    >
                       <FormControl>
                         <SelectTrigger className="w-full">
                           <SelectValue placeholder="Select instructor" />
                         </SelectTrigger>
                       </FormControl>
                       <SelectContent>
+                        <SelectItem value="none">No instructor</SelectItem>
                         {instructors.map((instructor) => (
                           <SelectItem key={instructor.id} value={instructor.id}>
                             {instructor.name}
@@ -241,11 +245,14 @@ export function CourseForm({
                         ))}
                       </SelectContent>
                     </Select>
+                    <FormDescription>
+                      Optional. Leave empty to assign an instructor later.
+                    </FormDescription>
                     <FormMessage />
                   </FormItem>
                 )}
-                />
-              ) : null}
+              />
+            ) : null}
 
             <FormField
               control={form.control}

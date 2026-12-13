@@ -48,7 +48,7 @@ export async function GET(
           course.title,
           course.slug,
           course.category?.name ?? "",
-          fullName(course.instructor.profile, ""),
+          course.instructor ? fullName(course.instructor.profile, "") : "",
           course.status,
           course._count.lessons,
           course._count.enrollments,

@@ -173,7 +173,7 @@ export async function CourseEditor({
               description: course.description ?? "",
               thumbnailUrl: course.thumbnailUrl ?? "",
               categoryId: course.categoryId ?? "",
-              instructorId: course.instructorId,
+              instructorId: course.instructorId ?? "",
               prerequisiteCourseId: course.prerequisiteCourseId ?? "",
               level: course.level,
               price: String(toNumber(course.price)),

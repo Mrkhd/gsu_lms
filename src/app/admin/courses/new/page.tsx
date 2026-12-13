@@ -36,7 +36,7 @@ export default async function NewCoursePage() {
           description: "",
           thumbnailUrl: "",
           categoryId: "",
-          instructorId: instructors[0]?.id ?? "",
+          instructorId: "",
           prerequisiteCourseId: "",
           level: "BEGINNER",
           price: "0",

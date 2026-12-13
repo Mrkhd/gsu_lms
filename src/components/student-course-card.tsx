@@ -36,7 +36,7 @@ export function StudentCourseCard({ item }: { item: StudentCourseItem }) {
           )}
         </div>
         <p className="text-xs text-muted-foreground">
-          {fullName(course.instructor.profile, "Instructor")}
+          {fullName(course.instructor?.profile, "Instructor")}
         </p>
 
         <div className="space-y-1.5">

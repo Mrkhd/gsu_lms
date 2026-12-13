@@ -59,10 +59,12 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
             </h1>
             <p className="text-lg text-muted-foreground">{course.shortDescription}</p>
             <div className="flex flex-wrap items-center gap-4 text-sm text-muted-foreground">
-              <span className="inline-flex items-center gap-1.5">
-                <GraduationCap className="size-4" />
-                {fullName(course.instructor.profile, "Instructor")}
-              </span>
+              {course.instructor ? (
+                <span className="inline-flex items-center gap-1.5">
+                  <GraduationCap className="size-4" />
+                  {fullName(course.instructor.profile, "Instructor")}
+                </span>
+              ) : null}
               <span className="inline-flex items-center gap-1.5">
                 <Layers className="size-4" />
                 {course._count.lessons} lessons
@@ -134,6 +136,7 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
             </section>
           ) : null}
 
+          {course.instructor ? (
           <section className="space-y-4">
             <Separator />
             <h2 className="font-heading text-xl font-semibold">Instructor</h2>
@@ -162,6 +165,7 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
               </div>
             </div>
           </section>
+          ) : null}
 
           <section className="space-y-4">
             <h2 className="font-heading text-xl font-semibold">

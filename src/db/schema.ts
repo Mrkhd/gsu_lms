@@ -112,7 +112,7 @@ export const courses = sqliteTable(
     whatYouLearn: text("what_you_learn", { mode: "json" }).$type<string[]>().notNull().default([]),
     requirements: text("requirements", { mode: "json" }).$type<string[]>().notNull().default([]),
     categoryId: text("category_id"),
-    instructorId: text("instructor_id").notNull(),
+    instructorId: text("instructor_id"),
     publishedAt: integer("published_at", { mode: "timestamp_ms" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

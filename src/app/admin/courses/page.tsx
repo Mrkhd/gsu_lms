@@ -96,7 +96,7 @@ export default async function AdminCoursesPage({
                     <StatusBadge status={course.status} />
                   </TableCell>
                   <TableCell className="max-w-40 truncate text-sm">
-                    {fullName(course.instructor.profile, "—")}
+                    {course.instructor ? fullName(course.instructor.profile, "—") : "Unassigned"}
                   </TableCell>
                   <TableCell>{course._count.lessons}</TableCell>
                   <TableCell>{course._count.enrollments}</TableCell>

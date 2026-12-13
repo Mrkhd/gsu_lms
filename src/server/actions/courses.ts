@@ -91,7 +91,7 @@ export async function createCourseAction(
   let courseId = ""
   try {
     const db = getDb()
-    const instructorId = user.role === "ADMIN" ? data.instructorId ?? user.id : user.id
+    const instructorId = user.role === "ADMIN" ? data.instructorId || null : user.id
     const slug = await uniqueCourseSlug(data.title, data.slug)
     const [course] = await db
       .insert(courses)
@@ -143,7 +143,7 @@ export async function updateCourseAction(
         description: data.description || null,
         thumbnailUrl: data.thumbnailUrl || null,
         categoryId: data.categoryId || null,
-        instructorId: user.role === "ADMIN" ? data.instructorId ?? course.instructorId : course.instructorId,
+        instructorId: user.role === "ADMIN" ? data.instructorId || null : course.instructorId,
         prerequisiteCourseId: data.prerequisiteCourseId || null,
         level: data.level,
         accessDurationDays: data.accessDurationDays,

@@ -57,7 +57,7 @@ export async function getOrCreateDirectConversation(
 
 export type LoadedConversation = {
   conversation: typeof conversations.$inferSelect
-  course: { id: string; slug: string; title: string; instructorId: string }
+  course: { id: string; slug: string; title: string; instructorId: string | null }
 }
 
 export async function getConversationWithCourse(
@@ -118,7 +118,9 @@ async function getRecipientIds(loaded: LoadedConversation): Promise<string[]> {
         or(isNull(enrollments.expiresAt), gt(enrollments.expiresAt, now))
       )
     )
-  return [course.instructorId, ...rows.map((row) => row.studentId)]
+  return [course.instructorId, ...rows.map((row) => row.studentId)].filter(
+    (id): id is string => Boolean(id)
+  )
 }
 
 function chatUrlFor(loaded: LoadedConversation, recipientId: string, type: ConversationType) {

@@ -44,11 +44,9 @@ export default async function CourseChatPage({
   }
 
   const group = await getOrCreateGroupConversation(data.course.id)
-  const direct = await getOrCreateDirectConversation(
-    data.course.id,
-    user.id,
-    data.course.instructorId
-  )
+  const direct = data.course.instructorId
+    ? await getOrCreateDirectConversation(data.course.id, user.id, data.course.instructorId)
+    : null
   await markNotificationsRead(user.id, `/learn/${courseSlug}/chat`)
 
   return (
@@ -75,7 +73,7 @@ export default async function CourseChatPage({
       <Tabs defaultValue="group" className="space-y-4">
         <TabsList>
           <TabsTrigger value="group">Course chat</TabsTrigger>
-          <TabsTrigger value="direct">Instructor</TabsTrigger>
+          {direct ? <TabsTrigger value="direct">Instructor</TabsTrigger> : null}
         </TabsList>
         <TabsContent value="group">
           <ChatPanel
@@ -84,13 +82,15 @@ export default async function CourseChatPage({
             placeholder="No messages yet. Start the course conversation."
           />
         </TabsContent>
-        <TabsContent value="direct">
-          <ChatPanel
-            conversationId={direct.id}
-            currentUserId={user.id}
-            placeholder="Ask your instructor a question — only the two of you can see this."
-          />
-        </TabsContent>
+        {direct ? (
+          <TabsContent value="direct">
+            <ChatPanel
+              conversationId={direct.id}
+              currentUserId={user.id}
+              placeholder="Ask your instructor a question — only the two of you can see this."
+            />
+          </TabsContent>
+        ) : null}
       </Tabs>
     </div>
   )

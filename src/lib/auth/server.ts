@@ -102,7 +102,7 @@ export function isAdmin(user: { role: Role } | null | undefined): boolean {
 
 export function canManageCourse(
   user: { id: string; role: Role } | null | undefined,
-  course: { instructorId: string }
+  course: { instructorId: string | null }
 ): boolean {
   if (!user) return false
   return user.role === "ADMIN" || course.instructorId === user.id

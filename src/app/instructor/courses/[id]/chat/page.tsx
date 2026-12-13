@@ -52,9 +52,10 @@ export default async function InstructorCourseChatPage({
   const selected = selectedStudentId
     ? students.find((entry) => entry.student.id === selectedStudentId)
     : undefined
-  const direct = selected
-    ? await getOrCreateDirectConversation(course.id, selected.student.id, course.instructorId)
-    : null
+  const direct =
+    selected && course.instructorId
+      ? await getOrCreateDirectConversation(course.id, selected.student.id, course.instructorId)
+      : null
   await markNotificationsRead(user.id, `/instructor/courses/${course.id}/chat`)
 
   return (
