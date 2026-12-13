@@ -32,7 +32,12 @@ export default async function ProgramPage({ params }: { params: Promise<{ slug: 
   const user = await getCurrentUser()
   const programAccess = user ? await getProgramAccess(user.id, program.id) : null
 
-  const bundleIds = program.semesters.map((semester) => semester.bundleId)
+  // Only published semesters are shown publicly; draft module bundles stay private.
+  const visibleSemesters = program.semesters.filter(
+    (semester) => semester.bundle.status === "PUBLISHED"
+  )
+
+  const bundleIds = visibleSemesters.map((semester) => semester.bundleId)
   const db = getDb()
   const owned = user && bundleIds.length
     ? await db
@@ -51,7 +56,7 @@ export default async function ProgramPage({ params }: { params: Promise<{ slug: 
     : []
   const ownedMap = new Map(owned.map((item) => [item.bundleId, item]))
 
-  const totalCourses = program.semesters.reduce(
+  const totalCourses = visibleSemesters.reduce(
     (sum, semester) => sum + semester.bundle._count.courses,
     0
   )
@@ -114,7 +119,7 @@ export default async function ProgramPage({ params }: { params: Promise<{ slug: 
             </div>
 
             <div className="space-y-4">
-              {program.semesters.map((semester) => {
+              {visibleSemesters.map((semester) => {
                 const bundleEnrollment = ownedMap.get(semester.bundleId) ?? null
                 const isOwned = isEnrollmentActive(bundleEnrollment)
                 const firstCourse = semester.bundle.courses[0]?.course
