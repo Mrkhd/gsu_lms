@@ -403,30 +403,41 @@ export async function syncBundleCourseEnrollments(bundleId: string) {
     for (const courseId of courseIds) {
       // Respect the course's own access window: the earlier of the course
       // duration and the semester expiry wins.
-      const expiresAt = courseAccessExpiry(
-        student.startedAt,
-        student.expiresAt,
-        durationByCourse.get(courseId) ?? null
-      )
-
       const [existing] = await db
-        .select({ id: enrollments.id, bundleId: enrollments.bundleId })
+        .select({
+          id: enrollments.id,
+          bundleId: enrollments.bundleId,
+          startedAt: enrollments.startedAt,
+        })
         .from(enrollments)
         .where(and(eq(enrollments.studentId, student.studentId), eq(enrollments.courseId, courseId)))
         .limit(1)
 
       if (!existing) {
+        // A course added after the student enrolled starts now, so it gets its
+        // full duration instead of inheriting an already-expired start date.
+        const startedAt = new Date()
+        const expiresAt = courseAccessExpiry(
+          startedAt,
+          student.expiresAt,
+          durationByCourse.get(courseId) ?? null
+        )
         await db.insert(enrollments).values({
           studentId: student.studentId,
           courseId,
           bundleId,
           source: student.source,
           sourceId: student.sourceId ?? null,
-          startedAt: student.startedAt,
+          startedAt,
           expiresAt,
           status: student.status,
         })
       } else if (existing.bundleId === bundleId) {
+        const expiresAt = courseAccessExpiry(
+          existing.startedAt,
+          student.expiresAt,
+          durationByCourse.get(courseId) ?? null
+        )
         await db
           .update(enrollments)
           .set({ status: student.status, expiresAt, updatedAt: new Date() })
