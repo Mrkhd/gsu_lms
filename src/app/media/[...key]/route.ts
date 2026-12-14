@@ -1,4 +1,4 @@
-import { eq, or } from "drizzle-orm"
+import { and, eq, inArray, or } from "drizzle-orm"
 
 import { getDb } from "@/db/client"
 import { courses, lessons } from "@/db/schema"
@@ -21,23 +21,32 @@ export async function GET(
   // Course media is only served to users with access to the owning course.
   const mediaPath = `/media/${key}`
   const db = getDb()
-  const [lesson] = await db
-    .select({ id: lessons.id, courseId: lessons.courseId })
+  // The same file can be attached to lessons in several courses (shared guides and
+  // templates), so access is granted when the user can access any of those courses.
+  const refs = await db
+    .select({ courseId: lessons.courseId })
     .from(lessons)
     .where(or(eq(lessons.videoUrl, mediaPath), eq(lessons.pdfUrl, mediaPath)))
-    .limit(1)
-  if (!lesson) return new Response("Not found", { status: 404 })
+  if (refs.length === 0) return new Response("Not found", { status: 404 })
+  const courseIds = [...new Set(refs.map((ref) => ref.courseId))]
 
-  const [course] = await db
-    .select({ instructorId: courses.instructorId })
-    .from(courses)
-    .where(eq(courses.id, lesson.courseId))
-    .limit(1)
-
-  let allowed = user.role === "ADMIN" || course?.instructorId === user.id
+  let allowed = user.role === "ADMIN"
   if (!allowed) {
-    const access = await getCourseAccess(user.id, lesson.courseId)
-    allowed = access.hasAccess
+    const [managed] = await db
+      .select({ id: courses.id })
+      .from(courses)
+      .where(and(inArray(courses.id, courseIds), eq(courses.instructorId, user.id)))
+      .limit(1)
+    allowed = Boolean(managed)
+  }
+  if (!allowed) {
+    for (const courseId of courseIds) {
+      const access = await getCourseAccess(user.id, courseId)
+      if (access.hasAccess) {
+        allowed = true
+        break
+      }
+    }
   }
   if (!allowed) return new Response("Forbidden", { status: 403 })
 
