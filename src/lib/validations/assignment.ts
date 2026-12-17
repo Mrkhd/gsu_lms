@@ -65,6 +65,10 @@ export const gradeSchema = z.object({
     },
     z.record(z.string(), z.coerce.number().min(0)).optional()
   ),
+  resubmit: z.preprocess(
+    (value) => value === true || value === "true" || value === "on" || value === "1",
+    z.boolean()
+  ),
 })
 
 export type AssignmentInput = z.infer<typeof assignmentSchema>

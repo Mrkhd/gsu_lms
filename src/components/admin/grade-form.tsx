@@ -18,6 +18,7 @@ export function GradeForm({
   defaultGrade,
   defaultFeedback,
   defaultScores,
+  nextAttempt,
 }: {
   submissionId: string
   maxPoints: number
@@ -25,14 +26,21 @@ export function GradeForm({
   defaultGrade: number | null
   defaultFeedback: string | null
   defaultScores?: Record<string, number> | null
+  nextAttempt?: number
 }) {
   const { state, pending, onSubmit } = useActionForm(gradeSubmissionAction)
   const [scores, setScores] = React.useState<Record<string, number>>(() => defaultScores ?? {})
+  const [resubmit, setResubmit] = React.useState(false)
   const useRubric = rubric.length > 0
   const total = rubric.reduce((sum, criterion) => {
     const value = Number(scores[criterion.id] ?? 0)
     return sum + Math.min(criterion.points, Math.max(0, Number.isFinite(value) ? value : 0))
   }, 0)
+  const submitLabel = resubmit
+    ? "Save grade & request resubmission"
+    : defaultGrade === null
+      ? "Save grade"
+      : "Update grade"
 
   return (
     <form onSubmit={onSubmit} className="space-y-2">
@@ -68,15 +76,9 @@ export function GradeForm({
               </div>
             ))}
           </div>
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-medium">
-              Total: {total} / {rubric.reduce((sum, criterion) => sum + criterion.points, 0)}
-            </span>
-            <Button type="submit" size="sm" disabled={pending} className="ml-auto">
-              {pending && <Loader2 className="size-4 animate-spin" />}
-              {defaultGrade === null ? "Save grade" : "Update grade"}
-            </Button>
-          </div>
+          <p className="text-sm font-medium">
+            Total: {total} / {rubric.reduce((sum, criterion) => sum + criterion.points, 0)}
+          </p>
         </div>
       ) : (
         <div className="flex items-center gap-2">
@@ -92,10 +94,6 @@ export function GradeForm({
             required
           />
           <span className="text-sm text-muted-foreground">/ {maxPoints}</span>
-          <Button type="submit" size="sm" disabled={pending}>
-            {pending && <Loader2 className="size-4 animate-spin" />}
-            {defaultGrade === null ? "Save grade" : "Update grade"}
-          </Button>
         </div>
       )}
 
@@ -105,6 +103,29 @@ export function GradeForm({
         defaultValue={defaultFeedback ?? ""}
         placeholder="Feedback for the student (optional)"
       />
+
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="flex cursor-pointer items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            name="resubmit"
+            value="true"
+            checked={resubmit}
+            onChange={(event) => setResubmit(event.target.checked)}
+            className="size-4 accent-primary"
+          />
+          Request resubmission{typeof nextAttempt === "number" ? ` (attempt ${nextAttempt})` : ""}
+        </label>
+        <Button type="submit" size="sm" disabled={pending} className="ml-auto">
+          {pending && <Loader2 className="size-4 animate-spin" />}
+          {submitLabel}
+        </Button>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {resubmit
+          ? "This attempt and its grade stay in the student's history, and they can upload a new file."
+          : "Graded submissions are locked. Tick the box to let the student upload a new attempt."}
+      </p>
     </form>
   )
 }

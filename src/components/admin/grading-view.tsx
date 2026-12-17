@@ -132,6 +132,7 @@ export function GradingView({
                     defaultGrade={submission.grade}
                     defaultFeedback={submission.feedback}
                     defaultScores={submission.rubricScores}
+                    nextAttempt={submission.attempt + 1}
                   />
                   )}
                   <SubmissionComments

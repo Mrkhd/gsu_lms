@@ -7,6 +7,7 @@ import { getDb } from "@/db/client"
 import { assignmentSubmissions, assignments, courses, notifications, submissionComments, users } from "@/db/schema"
 import { mediaKey, putObject } from "@/db/storage"
 import { getCourseAccess } from "@/lib/access"
+import { financeLockMessage, getFinanceLock } from "@/lib/finance"
 import { sendNotificationEmail } from "@/lib/email"
 import { assignmentAvailability } from "@/lib/weeks"
 import { requireActionRole, requireActionUser } from "@/lib/auth/server"
@@ -44,8 +45,9 @@ function refreshCourse(courseId: string, slug: string) {
   revalidatePath(`/learn/${slug}`, "layout")
 }
 
+/** The extension decides how the file is stored and served, so it must be .pdf. */
 function isPdf(file: File) {
-  return file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")
+  return file.name.toLowerCase().endsWith(".pdf")
 }
 
 export async function createAssignmentAction(
@@ -154,6 +156,10 @@ export async function submitAssignmentAction(
     const access = await getCourseAccess(user.id, assignment.courseId)
     if (!access.hasAccess) return failure("Your access to this course has expired.")
 
+    // Finance: unpaid overdue fees or a manual hold lock submissions.
+    const financeLock = await getFinanceLock(user.id)
+    if (financeLock.locked) return failure(financeLockMessage(financeLock))
+
     // Weekly progression: previous week's assignments must be submitted, and the
     // week must have started relative to this student's enrollment.
     const now = Date.now()
@@ -211,9 +217,7 @@ export async function submitAssignmentAction(
     if (file.size > MAX_PDF_BYTES) return failure("PDF must be 20 MB or smaller.")
 
     const key = mediaKey(`submissions/${assignment.id}`, file.name)
-    await putObject(key, await file.arrayBuffer(), {
-      contentType: "application/pdf",
-    })
+    await putObject(key, await file.arrayBuffer())
 
     await db
       .insert(assignmentSubmissions)
@@ -263,13 +267,7 @@ export async function gradeSubmissionAction(
     await requireActionRole("ADMIN", "INSTRUCTOR")
     const db = getDb()
     const [submission] = await db
-      .select({
-        id: assignmentSubmissions.id,
-        courseId: assignmentSubmissions.courseId,
-        assignmentId: assignmentSubmissions.assignmentId,
-        studentId: assignmentSubmissions.studentId,
-        status: assignmentSubmissions.status,
-      })
+      .select()
       .from(assignmentSubmissions)
       .where(eq(assignmentSubmissions.id, parsed.data.submissionId))
       .limit(1)
@@ -295,28 +293,80 @@ export async function gradeSubmissionAction(
       }, 0)
     }
 
-    await db
-      .update(assignmentSubmissions)
-      .set({
-        grade,
-        feedback: parsed.data.feedback || null,
-        rubricScores,
-        status: "GRADED",
-        gradedAt: new Date(),
-        gradedById: user.id,
-        updatedAt: new Date(),
-      })
-      .where(eq(assignmentSubmissions.id, submission.id))
-
+    const now = new Date()
+    const feedback = parsed.data.feedback || null
+    const title = assignmentInfo?.title ?? "an assignment"
     const [student] = await db
       .select({ email: users.email })
       .from(users)
       .where(eq(users.id, submission.studentId))
       .limit(1)
+
+    if (parsed.data.resubmit) {
+      // Archive this attempt with the grade and feedback, then open the next attempt
+      // so the student can upload a revised file.
+      const finished = {
+        attempt: submission.attempt,
+        fileKey: submission.fileKey,
+        fileName: submission.fileName,
+        submittedAt: submission.submittedAt.getTime(),
+        grade,
+        feedback,
+        rubricScores,
+        gradedAt: now.getTime(),
+        gradedById: user.id,
+      }
+      const nextAttempt = submission.attempt + 1
+      await db
+        .update(assignmentSubmissions)
+        .set({
+          previousAttempts: [...(submission.previousAttempts ?? []), finished],
+          attempt: nextAttempt,
+          status: "REOPENED",
+          grade: null,
+          feedback: null,
+          rubricScores: null,
+          gradedAt: null,
+          gradedById: null,
+          updatedAt: now,
+        })
+        .where(eq(assignmentSubmissions.id, submission.id))
+
+      await db.insert(notifications).values({
+        userId: submission.studentId,
+        title: "Resubmission requested",
+        body: `Your submission for ${title} was reviewed (${grade} points). Please upload attempt ${nextAttempt}.`,
+        url: `/learn/${course.slug}/assignments/${submission.assignmentId}`,
+      })
+      if (student) {
+        await sendNotificationEmail(student.email, {
+          title: "Resubmission requested",
+          body: `Your instructor reviewed your submission for ${title} (${grade} points) and asked you to resubmit. Upload attempt ${nextAttempt} in the learning portal.`,
+          url: `/learn/${course.slug}/assignments/${submission.assignmentId}`,
+        })
+      }
+
+      refreshCourse(course.id, course.slug)
+      return success(`Grade saved. Attempt ${nextAttempt} opened for the student.`)
+    }
+
+    await db
+      .update(assignmentSubmissions)
+      .set({
+        grade,
+        feedback,
+        rubricScores,
+        status: "GRADED",
+        gradedAt: now,
+        gradedById: user.id,
+        updatedAt: now,
+      })
+      .where(eq(assignmentSubmissions.id, submission.id))
+
     if (student) {
       await sendNotificationEmail(student.email, {
         title: "Assignment graded",
-        body: `Your submission for ${assignmentInfo?.title ?? "an assignment"} was graded: ${grade} points.`,
+        body: `Your submission for ${title} was graded: ${grade} points.`,
         url: `/learn/${course.slug}/assignments`,
       })
     }
@@ -358,7 +408,7 @@ export async function allowAnotherAttemptAction(submissionId: string): Promise<A
     await db
       .update(assignmentSubmissions)
       .set({
-        previousAttempts: [...submission.previousAttempts, finished],
+        previousAttempts: [...(submission.previousAttempts ?? []), finished],
         attempt: submission.attempt + 1,
         status: "REOPENED",
         grade: null,
@@ -375,12 +425,26 @@ export async function allowAnotherAttemptAction(submissionId: string): Promise<A
       .from(assignments)
       .where(eq(assignments.id, submission.assignmentId))
       .limit(1)
+    const title = assignment?.title ?? "your assignment"
     await db.insert(notifications).values({
       userId: submission.studentId,
-      title: "Another attempt allowed",
-      body: `You can submit attempt ${submission.attempt + 1} of ${assignment?.title ?? "your assignment"}.`,
+      title: "Resubmission requested",
+      body: `You can submit attempt ${submission.attempt + 1} of ${title}.`,
       url: `/learn/${course.slug}/assignments/${submission.assignmentId}`,
     })
+
+    const [student] = await db
+      .select({ email: users.email })
+      .from(users)
+      .where(eq(users.id, submission.studentId))
+      .limit(1)
+    if (student) {
+      await sendNotificationEmail(student.email, {
+        title: "Resubmission requested",
+        body: `Your instructor asked you to resubmit ${title}. Upload attempt ${submission.attempt + 1} in the learning portal.`,
+        url: `/learn/${course.slug}/assignments/${submission.assignmentId}`,
+      })
+    }
 
     refreshCourse(course.id, course.slug)
     return success(`Attempt ${submission.attempt + 1} opened for the student.`)

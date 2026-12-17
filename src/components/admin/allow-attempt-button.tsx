@@ -14,7 +14,7 @@ export function AllowAttemptButton({ submissionId, nextAttempt }: { submissionId
   const [pending, startTransition] = React.useTransition()
 
   const onClick = () => {
-    if (!window.confirm(`Allow attempt ${nextAttempt}? The current attempt and its grade stay in the history.`)) {
+    if (!window.confirm(`Request a resubmission (attempt ${nextAttempt})? The current attempt and its grade stay in the history.`)) {
       return
     }
     startTransition(async () => {
@@ -30,7 +30,7 @@ export function AllowAttemptButton({ submissionId, nextAttempt }: { submissionId
   return (
     <Button type="button" size="sm" variant="outline" disabled={pending} onClick={onClick}>
       {pending ? <Loader2 className="animate-spin" /> : <RotateCcw />}
-      Allow another attempt
+      Request resubmission
     </Button>
   )
 }

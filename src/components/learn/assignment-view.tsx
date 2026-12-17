@@ -109,7 +109,15 @@ function Row({
   )
 }
 
-function UploadButton({ assignmentId, replace }: { assignmentId: string; replace: boolean }) {
+function UploadButton({
+  assignmentId,
+  replace,
+  label,
+}: {
+  assignmentId: string
+  replace: boolean
+  label?: string
+}) {
   const inputRef = React.useRef<HTMLInputElement>(null)
   const [pending, startTransition] = React.useTransition()
   const router = useRouter()
@@ -141,7 +149,9 @@ function UploadButton({ assignmentId, replace }: { assignmentId: string; replace
         onClick={() => inputRef.current?.click()}
       >
         {pending ? <Loader2 className="animate-spin" /> : <Upload />}
-        {pending ? "Uploading…" : replace ? "Replace submission" : "Add submission"}
+        {pending
+          ? "Uploading…"
+          : label ?? (replace ? "Replace submission" : "Add submission")}
       </Button>
     </>
   )
@@ -163,6 +173,10 @@ export function AssignmentView({
   const reopened = submission?.status === "REOPENED"
   // The uploaded file for the current attempt (none while a new attempt is open).
   const current = submission && !reopened ? submission : null
+  const lastAttempt =
+    data.previousAttempts.length > 0
+      ? data.previousAttempts[data.previousAttempts.length - 1]
+      : null
   const time = timeStatus(data, now)
   const percent =
     graded && submission?.grade !== null && submission?.grade !== undefined && data.maxPoints > 0
@@ -224,6 +238,23 @@ export function AssignmentView({
             ) : null}
           </div>
 
+          {reopened && !preview ? (
+            <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm">
+              <p className="font-medium">Resubmission requested</p>
+              <p className="mt-1 text-muted-foreground">
+                Your instructor asked you to submit a new attempt. Upload your revised PDF below.
+              </p>
+              {lastAttempt?.feedback ? (
+                <p className="mt-2 whitespace-pre-line text-muted-foreground">
+                  <span className="font-medium text-foreground">
+                    Feedback on attempt {lastAttempt.attempt}:
+                  </span>{" "}
+                  {lastAttempt.feedback}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+
           <section className="space-y-3">
             <h2 className="font-heading text-lg font-semibold">Submission status</h2>
             <dl className="overflow-hidden rounded-xl border">
@@ -236,7 +267,7 @@ export function AssignmentView({
                     : "No submission"}
               </Row>
               <Row label="Grading status" tone={graded ? "good" : "neutral"}>
-                {graded ? "Graded" : "Not graded"}
+                {graded ? "Graded" : reopened ? "Resubmission requested" : "Not graded"}
               </Row>
               <Row label="Time remaining" tone={time.tone}>
                 {time.text}
@@ -286,7 +317,11 @@ export function AssignmentView({
               </p>
             ) : (
               <div className="flex flex-wrap items-center gap-3">
-                <UploadButton assignmentId={data.id} replace={Boolean(current)} />
+                <UploadButton
+                  assignmentId={data.id}
+                  replace={Boolean(current)}
+                  label={reopened ? "Upload new attempt" : undefined}
+                />
                 <span className="text-xs text-muted-foreground">PDF only, up to 20 MB.</span>
               </div>
             )}
