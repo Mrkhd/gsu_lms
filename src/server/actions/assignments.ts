@@ -7,7 +7,6 @@ import { getDb } from "@/db/client"
 import { assignmentSubmissions, assignments, courses, notifications, submissionComments, users } from "@/db/schema"
 import { mediaKey, putObject } from "@/db/storage"
 import { getCourseAccess } from "@/lib/access"
-import { financeLockMessage, getFinanceLock } from "@/lib/finance"
 import { sendNotificationEmail } from "@/lib/email"
 import { assignmentAvailability } from "@/lib/weeks"
 import { requireActionRole, requireActionUser } from "@/lib/auth/server"
@@ -45,9 +44,8 @@ function refreshCourse(courseId: string, slug: string) {
   revalidatePath(`/learn/${slug}`, "layout")
 }
 
-/** The extension decides how the file is stored and served, so it must be .pdf. */
 function isPdf(file: File) {
-  return file.name.toLowerCase().endsWith(".pdf")
+  return file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")
 }
 
 export async function createAssignmentAction(
@@ -156,10 +154,6 @@ export async function submitAssignmentAction(
     const access = await getCourseAccess(user.id, assignment.courseId)
     if (!access.hasAccess) return failure("Your access to this course has expired.")
 
-    // Finance: unpaid overdue fees or a manual hold lock submissions.
-    const financeLock = await getFinanceLock(user.id)
-    if (financeLock.locked) return failure(financeLockMessage(financeLock))
-
     // Weekly progression: previous week's assignments must be submitted, and the
     // week must have started relative to this student's enrollment.
     const now = Date.now()
@@ -217,7 +211,9 @@ export async function submitAssignmentAction(
     if (file.size > MAX_PDF_BYTES) return failure("PDF must be 20 MB or smaller.")
 
     const key = mediaKey(`submissions/${assignment.id}`, file.name)
-    await putObject(key, await file.arrayBuffer())
+    await putObject(key, await file.arrayBuffer(), {
+      contentType: "application/pdf",
+    })
 
     await db
       .insert(assignmentSubmissions)
