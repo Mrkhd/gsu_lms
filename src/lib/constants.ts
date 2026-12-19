@@ -13,6 +13,7 @@ import {
   TicketCheck,
   Users,
   type LucideIcon,
+  Wallet,
 } from "lucide-react"
 
 export const APP_NAME = "GSU Postgraduate"
@@ -64,7 +65,10 @@ export const ADMIN_NAV: NavSection[] = [
   },
   {
     label: "Commerce",
-    items: [{ label: "Enrollments", href: "/admin/enrollments", icon: TicketCheck }],
+    items: [
+      { label: "Enrollments", href: "/admin/enrollments", icon: TicketCheck },
+      { label: "Finance", href: "/admin/finance", icon: Wallet },
+    ],
   },
   {
     label: "System",
@@ -92,6 +96,7 @@ export const STUDENT_NAV: NavSection[] = [
       { label: "My Courses", href: "/dashboard/my-courses", icon: BookOpen },
       { label: "Semesters", href: "/dashboard/bundles", icon: Boxes },
       { label: "E-Library", href: "/dashboard/library", icon: Library },
+      { label: "Fees", href: "/dashboard/fees", icon: Wallet },
       { label: "Notifications", href: "/notifications", icon: Bell },
       { label: "Profile", href: "/dashboard/profile", icon: Users },
     ],

@@ -1,7 +1,7 @@
 "use server"
 
 import { revalidatePath } from "next/cache"
-import { eq } from "drizzle-orm"
+import { eq, sql } from "drizzle-orm"
 
 import { getDb } from "@/db/client"
 import { profiles, users } from "@/db/schema"
@@ -84,7 +84,15 @@ export async function updateUserStatusAction(
   if (admin.id === userId) return failure("You cannot change your own status.")
   try {
     const db = getDb()
-    await db.update(users).set({ status, updatedAt: new Date() }).where(eq(users.id, userId))
+    // Suspending also revokes existing sessions, so reactivation doesn't revive old logins.
+    await db
+      .update(users)
+      .set({
+        status,
+        ...(status === "SUSPENDED" ? { sessionVersion: sql`${users.sessionVersion} + 1` } : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(users.id, userId))
     refreshUsers()
     return success(status === "SUSPENDED" ? "User suspended." : "User activated.")
   } catch (error) {

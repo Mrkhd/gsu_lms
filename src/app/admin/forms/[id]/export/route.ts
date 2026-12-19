@@ -1,9 +1,9 @@
 import { getCurrentUser } from "@/lib/auth/server"
+import { csvCell } from "@/lib/csv"
 import { getFormById, getFormSubmissions } from "@/lib/queries"
 
-function escapeCsv(value: string) {
-  return `"${value.replace(/"/g, '""')}"`
-}
+/** Shared quoting, including spreadsheet-formula neutralisation. */
+const escapeCsv = (value: string) => csvCell(value)
 
 function formatAnswer(value: unknown): string {
   if (value === undefined || value === null) return ""

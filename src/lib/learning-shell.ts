@@ -2,6 +2,7 @@
 import type { LearningPreview, LearningSection } from "@/components/learn/learning-experience"
 import { getCourseAccess } from "@/lib/access"
 import { canManageCourse } from "@/lib/auth/server"
+import { getFinanceLock, type FinanceLock } from "@/lib/finance"
 import { getLearningCourse } from "@/lib/queries"
 import { assignmentAvailability, sectionAvailability, weekNumberFromTitle } from "@/lib/weeks"
 import type { Role } from "@/db/types"
@@ -35,6 +36,8 @@ export async function loadLearningShell(user: ShellUser, courseSlug: string) {
 
   const now = data.now
   const isStudent = user.role === "STUDENT"
+  // Unpaid overdue fees or a manual finance hold lock every assignment (not lessons).
+  const financeLock: FinanceLock = isStudent ? await getFinanceLock(user.id, now) : { locked: false }
   const enrollmentStart = access.enrollment?.startedAt ?? new Date(now)
   const submittedIds = new Set(
     data.assignments.filter((assignment) => assignment.submitted).map((assignment) => assignment.id)
@@ -58,8 +61,13 @@ export async function loadLearningShell(user: ShellUser, courseSlug: string) {
   /** Same rule the submit action enforces: scheduled date, then weekly progression. */
   const assignmentAccess = (assignment: { id: string; title: string; availableAt: Date | null }) => {
     if (!isStudent) {
-      return { locked: false, reason: null as "time" | "assignment" | null, releaseAt: null as Date | null }
+      return {
+        locked: false,
+        reason: null as "time" | "assignment" | "finance" | null,
+        releaseAt: null as Date | null,
+      }
     }
+    if (financeLock.locked) return { locked: true, reason: "finance" as const, releaseAt: null }
     if (assignment.availableAt && assignment.availableAt.getTime() > now) {
       return { locked: true, reason: "time" as const, releaseAt: assignment.availableAt }
     }
@@ -160,5 +168,5 @@ export async function loadLearningShell(user: ShellUser, courseSlug: string) {
     preview: previewInfo,
   }
 
-  return { data, access, preview, isStudent, now, weekAccess, assignmentAccess, sections, shellProps }
+  return { data, access, preview, isStudent, now, financeLock, weekAccess, assignmentAccess, sections, shellProps }
 }

@@ -1,12 +1,13 @@
 import Link from "next/link"
 import { notFound } from "next/navigation"
-import { ArrowLeft, Home } from "lucide-react"
+import { ArrowLeft, Home, Lock } from "lucide-react"
 
 import { AccessBlocked } from "@/components/learn/access-blocked"
 import { StudentAssignments } from "@/components/learn/student-assignments"
 import { Button } from "@/components/ui/button"
 import { getCourseAccess } from "@/lib/access"
 import { requireUser } from "@/lib/auth/server"
+import { financeLockMessage, getFinanceLock, type FinanceLock } from "@/lib/finance"
 import { getLearningCourse, getStudentCourseAssignments } from "@/lib/queries"
 import { assignmentAvailability } from "@/lib/weeks"
 
@@ -42,12 +43,15 @@ export default async function CourseAssignmentsPage({
 
   const now = data.now
   const isStudent = user.role === "STUDENT"
+  const financeLock: FinanceLock = isStudent ? await getFinanceLock(user.id, now) : { locked: false }
   const enrollmentStart = access.enrollment?.startedAt ?? new Date(now)
   const submittedIds = new Set(
     assignments.filter((assignment) => assignment.submission).map((assignment) => assignment.id)
   )
   const decorated = assignments.map((assignment) => {
-    const state = isStudent
+    const state = financeLock.locked
+      ? { locked: true, reason: "finance" as const, releaseAt: null }
+      : isStudent
       ? assignmentAvailability({
           assignment,
           allAssignments: assignments,
@@ -57,7 +61,7 @@ export default async function CourseAssignmentsPage({
         })
       : {
           locked: false,
-          reason: null as "time" | "assignment" | null,
+          reason: null as "time" | "assignment" | "finance" | null,
           releaseAt: null,
         }
     return {
@@ -88,6 +92,17 @@ export default async function CourseAssignmentsPage({
         <h1 className="font-heading text-2xl font-semibold">Assignments</h1>
         <p className="text-sm text-muted-foreground">{data.course.title}</p>
       </div>
+      {financeLock.locked ? (
+        <div className="flex items-start gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm">
+          <Lock className="mt-0.5 size-4 shrink-0 text-amber-600" />
+          <div className="space-y-2">
+            <p>{financeLockMessage(financeLock)}</p>
+            <Button asChild size="sm" variant="outline">
+              <Link href="/dashboard/fees">Go to Fees</Link>
+            </Button>
+          </div>
+        </div>
+      ) : null}
       <StudentAssignments assignments={decorated} courseSlug={courseSlug} />
     </div>
   )

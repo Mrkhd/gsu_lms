@@ -18,6 +18,7 @@ import {
   toActionError,
   type ActionState,
 } from "@/lib/action-utils"
+import { clientIp, consume, LIMITS } from "@/lib/rate-limit"
 
 export async function createFormAction(
   _prev: ActionState,
@@ -122,6 +123,9 @@ export async function submitFormAction(
   const parsed = formSubmissionSchema.safeParse(formDataToObject(formData))
   if (!parsed.success) return fromZodError(parsed.error)
   const { formId, name, email } = parsed.data
+  if (!consume(`form:${await clientIp()}`, LIMITS.publicForm)) {
+    return failure("Too many submissions from your network. Please try again in a few minutes.")
+  }
 
   try {
     const db = getDb()

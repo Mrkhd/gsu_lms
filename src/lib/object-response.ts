@@ -1,4 +1,4 @@
-import type { StoredObject } from "@/db/storage"
+import { isInlineType, type StoredObject } from "@/db/storage"
 
 /**
  * Builds an inline response for a stored object, honouring single-range
@@ -15,8 +15,14 @@ export function objectResponse(
     ETag: object.etag,
     "Cache-Control": options.cacheControl,
     "Accept-Ranges": "bytes",
-    "Content-Disposition": "inline",
+    // Only safe media types render in the browser; anything else downloads.
+    "Content-Disposition": isInlineType(object.contentType) ? "inline" : "attachment",
     "X-Content-Type-Options": "nosniff",
+    // Even if a file were opened as a document, it gets no scripts and no same-origin access.
+    // (PDFs are exempt: Chrome's built-in viewer refuses to render in a sandbox.)
+    ...(object.contentType === "application/pdf"
+      ? {}
+      : { "Content-Security-Policy": "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox" }),
     ...options.extraHeaders,
   }
 

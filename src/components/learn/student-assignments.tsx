@@ -17,7 +17,7 @@ import { submitAssignmentAction } from "@/server/actions/assignments"
 
 type AssignmentWithAccess = StudentAssignmentItem & {
   locked: boolean
-  lockReason: "time" | "assignment" | null
+  lockReason: "time" | "assignment" | "finance" | null
   releaseAt: string | null
 }
 
@@ -118,9 +118,11 @@ export function StudentAssignments({
                 {locked ? (
                   <Badge variant="outline">
                     <Lock className="size-3" />
-                    {assignment.lockReason === "time" && assignment.releaseAt
-                      ? `Opens ${formatDate(assignment.releaseAt, { month: "short", day: "numeric" })}`
-                      : "Previous week required"}
+                    {assignment.lockReason === "finance"
+                      ? "Fees overdue"
+                      : assignment.lockReason === "time" && assignment.releaseAt
+                        ? `Opens ${formatDate(assignment.releaseAt, { month: "short", day: "numeric" })}`
+                        : "Previous week required"}
                   </Badge>
                 ) : graded ? (
                   <Badge variant="default">
@@ -136,7 +138,15 @@ export function StudentAssignments({
                 )}
               </div>
 
-              {locked ? (
+              {locked && assignment.lockReason === "finance" ? (
+                <p className="text-sm text-muted-foreground">
+                  Locked by the finance office. See the{" "}
+                  <Link href="/dashboard/fees" className="font-medium text-foreground underline">
+                    Fees page
+                  </Link>
+                  .
+                </p>
+              ) : locked ? (
                 <p className="text-sm text-muted-foreground">
                   {assignment.lockReason === "time" && assignment.releaseAt
                     ? `This assignment unlocks on ${formatDate(assignment.releaseAt, {

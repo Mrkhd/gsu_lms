@@ -23,7 +23,10 @@ import type {
   SubmissionStatus,
   ConversationType,
   FormField,
+  InvoiceStatus,
   LibraryItemKind,
+  PaymentMethod,
+  PaymentStatus,
   RubricCriterion,
   UserStatus,
 } from "./types"
@@ -50,6 +53,8 @@ export const users = sqliteTable(
     passwordHash: text("password_hash").notNull(),
     role: text("role").$type<Role>().notNull().default("STUDENT"),
     status: text("status").$type<UserStatus>().notNull().default("ACTIVE"),
+    /** Bumped to sign out every existing session (password change, suspension). */
+    sessionVersion: integer("session_version").notNull().default(0),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -787,6 +792,113 @@ export const libraryItemPrograms = sqliteTable(
   ]
 )
 
+
+// ---------------------------------------------------------------------------
+// Finance
+// ---------------------------------------------------------------------------
+
+/** A fee billed to one student (e.g. "Semester 1 tuition"). Balances are derived from payments. */
+export const feeInvoices = sqliteTable(
+  "fee_invoices",
+  {
+    id: text("id").primaryKey().$defaultFn(cuid),
+    /** Human-facing sequential number, shown as INV-00042. */
+    number: integer("number").notNull(),
+    studentId: text("student_id").notNull(),
+    programId: text("program_id"),
+    /** The semester package this fee is for, when billed per semester. */
+    bundleId: text("bundle_id"),
+    title: text("title").notNull(),
+    description: text("description"),
+    amount: real("amount").notNull(),
+    currency: text("currency").notNull().default("USD"),
+    dueAt: integer("due_at", { mode: "timestamp_ms" }),
+    status: text("status").$type<InvoiceStatus>().notNull().default("OPEN"),
+    /** When overdue and unpaid, the student's assignments are locked. */
+    locksAssignments: integer("locks_assignments", { mode: "boolean" }).notNull().default(true),
+    voidReason: text("void_reason"),
+    createdById: text("created_by_id"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("fee_invoices_number_key").on(t.number),
+    index("fee_invoices_student_id_idx").on(t.studentId),
+    index("fee_invoices_bundle_id_idx").on(t.bundleId),
+    foreignKey({ columns: [t.studentId], foreignColumns: [users.id], name: "fee_invoices_student_id_fkey" }).onDelete(
+      "cascade"
+    ),
+    foreignKey({ columns: [t.programId], foreignColumns: [programs.id], name: "fee_invoices_program_id_fkey" }).onDelete(
+      "set null"
+    ),
+    foreignKey({ columns: [t.bundleId], foreignColumns: [bundles.id], name: "fee_invoices_bundle_id_fkey" }).onDelete(
+      "set null"
+    ),
+  ]
+)
+
+/** A payment against an invoice: recorded by finance, or submitted by the student for verification. */
+export const feePayments = sqliteTable(
+  "fee_payments",
+  {
+    id: text("id").primaryKey().$defaultFn(cuid),
+    invoiceId: text("invoice_id").notNull(),
+    studentId: text("student_id").notNull(),
+    amount: real("amount").notNull(),
+    method: text("method").$type<PaymentMethod>().notNull(),
+    /** Mobile-money transaction ID, bank reference or receipt number. */
+    reference: text("reference"),
+    paidAt: integer("paid_at", { mode: "timestamp_ms" }).notNull(),
+    /** Optional proof of payment uploaded by the student. */
+    receiptKey: text("receipt_key"),
+    receiptName: text("receipt_name"),
+    status: text("status").$type<PaymentStatus>().notNull().default("PENDING"),
+    note: text("note"),
+    reviewNote: text("review_note"),
+    submittedById: text("submitted_by_id"),
+    reviewedById: text("reviewed_by_id"),
+    reviewedAt: integer("reviewed_at", { mode: "timestamp_ms" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("fee_payments_invoice_id_idx").on(t.invoiceId),
+    index("fee_payments_student_id_idx").on(t.studentId),
+    index("fee_payments_status_idx").on(t.status),
+    foreignKey({ columns: [t.invoiceId], foreignColumns: [feeInvoices.id], name: "fee_payments_invoice_id_fkey" }).onDelete(
+      "cascade"
+    ),
+    foreignKey({ columns: [t.studentId], foreignColumns: [users.id], name: "fee_payments_student_id_fkey" }).onDelete(
+      "cascade"
+    ),
+  ]
+)
+
+/** A manual finance hold: while present, the student's assignments are locked. */
+export const financeHolds = sqliteTable(
+  "finance_holds",
+  {
+    id: text("id").primaryKey().$defaultFn(cuid),
+    studentId: text("student_id").notNull(),
+    reason: text("reason"),
+    createdById: text("created_by_id"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("finance_holds_student_id_key").on(t.studentId),
+    foreignKey({ columns: [t.studentId], foreignColumns: [users.id], name: "finance_holds_student_id_fkey" }).onDelete(
+      "cascade"
+    ),
+  ]
+)
+
+/** Small key/value store for admin-editable settings (e.g. payment instructions). */
+export const appSettings = sqliteTable("app_settings", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+  updatedAt: updatedAt(),
+})
+
 // ---------------------------------------------------------------------------
 // Relations (for db.query.*)
 // ---------------------------------------------------------------------------
@@ -949,4 +1061,16 @@ export const programSemestersRelations = relations(programSemesters, ({ one }) =
 export const programEnrollmentsRelations = relations(programEnrollments, ({ one }) => ({
   student: one(users, { fields: [programEnrollments.studentId], references: [users.id] }),
   program: one(programs, { fields: [programEnrollments.programId], references: [programs.id] }),
+}))
+
+export const feeInvoicesRelations = relations(feeInvoices, ({ one, many }) => ({
+  student: one(users, { fields: [feeInvoices.studentId], references: [users.id] }),
+  program: one(programs, { fields: [feeInvoices.programId], references: [programs.id] }),
+  bundle: one(bundles, { fields: [feeInvoices.bundleId], references: [bundles.id] }),
+  payments: many(feePayments),
+}))
+
+export const feePaymentsRelations = relations(feePayments, ({ one }) => ({
+  invoice: one(feeInvoices, { fields: [feePayments.invoiceId], references: [feeInvoices.id] }),
+  student: one(users, { fields: [feePayments.studentId], references: [users.id] }),
 }))

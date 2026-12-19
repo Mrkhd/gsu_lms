@@ -79,3 +79,38 @@ export type RubricCriterion = {
 
 export const LIBRARY_ITEM_KINDS = ["FILE", "EXTERNAL"] as const
 export type LibraryItemKind = (typeof LIBRARY_ITEM_KINDS)[number]
+
+// ---------------------------------------------------------------------------
+// Finance
+// ---------------------------------------------------------------------------
+
+/** VOID invoices are cancelled and ignored everywhere; paid/overdue state is derived. */
+export const INVOICE_STATUSES = ["OPEN", "VOID"] as const
+export type InvoiceStatus = (typeof INVOICE_STATUSES)[number]
+
+/** Student-submitted payments start PENDING until finance verifies them. */
+export const PAYMENT_STATUSES = ["PENDING", "APPROVED", "REJECTED"] as const
+export type PaymentStatus = (typeof PAYMENT_STATUSES)[number]
+
+export const PAYMENT_METHODS = [
+  "EVC_PLUS",
+  "ZAAD",
+  "EDAHAB",
+  "SAHAL",
+  "PREMIER_WALLET",
+  "BANK_TRANSFER",
+  "CASH",
+  "OTHER",
+] as const
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number]
+
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  EVC_PLUS: "EVC Plus",
+  ZAAD: "Zaad",
+  EDAHAB: "eDahab",
+  SAHAL: "Sahal",
+  PREMIER_WALLET: "Premier Wallet",
+  BANK_TRANSFER: "Bank transfer",
+  CASH: "Cash (finance office)",
+  OTHER: "Other",
+}

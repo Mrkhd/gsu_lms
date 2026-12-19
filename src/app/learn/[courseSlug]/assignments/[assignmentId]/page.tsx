@@ -4,6 +4,7 @@ import { AccessBlocked } from "@/components/learn/access-blocked"
 import { AssignmentView, type AssignmentViewData } from "@/components/learn/assignment-view"
 import { LearningExperience } from "@/components/learn/learning-experience"
 import { requireUser } from "@/lib/auth/server"
+import { financeLockMessage } from "@/lib/finance"
 import { formatDate } from "@/lib/format"
 import { loadLearningShell } from "@/lib/learning-shell"
 import { getStudentAssignmentDetail } from "@/lib/queries"
@@ -20,7 +21,7 @@ export default async function AssignmentPage({
   const user = await requireUser()
   const shell = await loadLearningShell(user, courseSlug)
   if (!shell) notFound()
-  const { data, access, preview, assignmentAccess } = shell
+  const { data, access, preview, assignmentAccess, financeLock } = shell
 
   if (!access.hasAccess) {
     return (
@@ -46,7 +47,9 @@ export default async function AssignmentPage({
   const lock = state.locked
     ? {
         message:
-          state.reason === "time" && state.releaseAt
+          state.reason === "finance"
+            ? financeLockMessage(financeLock)
+            : state.reason === "time" && state.releaseAt
             ? `This assignment opens on ${formatDate(state.releaseAt, {
                 year: "numeric",
                 month: "long",
@@ -54,7 +57,7 @@ export default async function AssignmentPage({
                 hour: "numeric",
                 minute: "2-digit",
               })}.`
-            : `Submit the Week ${(weekNumberFromTitle(assignment.title) ?? 1) - 1} assignment(s) to unlock this one.`,
+              : `Submit the Week ${(weekNumberFromTitle(assignment.title) ?? 1) - 1} assignment(s) to unlock this one.`,
       }
     : null
 

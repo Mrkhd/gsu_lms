@@ -67,7 +67,7 @@ messages, forms…) before loading demo data — never run it against a database
 | ----------------------- | ---------------------------------------------------------------- |
 | `DATABASE_PATH`         | SQLite file (default `./data/lms.db`)                            |
 | `MEDIA_DIR`             | Upload directory (default `./data/media`)                        |
-| `SESSION_SECRET`        | Signs session JWTs — **must** be set to a long random value in production |
+| `SESSION_SECRET`        | Signs session JWTs — **required** in production (e.g. `openssl rand -base64 48`); the app refuses logins if it is missing or the example placeholder |
 | `NEXT_PUBLIC_APP_URL`   | Public URL used in emails and absolute links                     |
 | `RESEND_API_KEY`        | Enables outgoing email (welcome, notifications, instructor email) |
 | `EMAIL_FROM`            | Sender address on a Resend-verified domain                       |
@@ -104,6 +104,13 @@ npm run start           # next start (port 3000 by default)
 - Run `npm run start` under systemd with an `EnvironmentFile` holding the variables above.
 - Put nginx in front and set `client_max_body_size` to at least **100m** — Server Actions accept
   uploads up to 100 MB (`next.config.ts`).
+- Pass the client IP to the app, or login/sign-up rate limits will treat all visitors as one:
+
+  ```nginx
+  proxy_set_header X-Real-IP $remote_addr;
+  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  ```
+- Serve the site over HTTPS only: the app sends `Strict-Transport-Security`.
 - Back up **`data/`**: it holds both the SQLite database (`lms.db` plus `-wal`/`-shm`) and all
   uploaded files.
 

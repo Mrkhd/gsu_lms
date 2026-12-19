@@ -10,21 +10,58 @@ import { dirname, extname, normalize, resolve, sep } from "node:path"
 
 export type UploadBody = ArrayBuffer | ArrayBufferView | string | Blob
 
+/**
+ * The only file types the app stores and serves, keyed by extension. The type is always
+ * derived from the extension on the server, never from what the uploading browser claims,
+ * so an uploaded .html/.svg/.js file can never be served as something a browser executes.
+ */
 const CONTENT_TYPES: Record<string, string> = {
   ".pdf": "application/pdf",
   ".doc": "application/msword",
   ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".ppt": "application/vnd.ms-powerpoint",
+  ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  ".xls": "application/vnd.ms-excel",
+  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ".csv": "text/csv",
+  ".txt": "text/plain",
+  ".zip": "application/zip",
   ".png": "image/png",
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
   ".gif": "image/gif",
   ".webp": "image/webp",
-  ".svg": "image/svg+xml",
   ".mp4": "video/mp4",
   ".webm": "video/webm",
   ".mp3": "audio/mpeg",
-  ".txt": "text/plain",
-  ".json": "application/json",
+  ".m4a": "audio/mp4",
+  ".wav": "audio/wav",
+}
+
+/** Extensions accepted for upload (see CONTENT_TYPES). */
+export const UPLOAD_EXTENSIONS = Object.keys(CONTENT_TYPES)
+
+/** Types a browser may display inline; everything else is served as a download. */
+const INLINE_TYPES = new Set([
+  "application/pdf",
+  "text/plain",
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+  "video/mp4",
+  "video/webm",
+  "audio/mpeg",
+  "audio/mp4",
+  "audio/wav",
+])
+
+export function contentTypeFor(fileName: string): string | null {
+  return CONTENT_TYPES[extname(fileName).toLowerCase()] ?? null
+}
+
+export function isInlineType(contentType: string): boolean {
+  return INLINE_TYPES.has(contentType)
 }
 
 export function resolveMediaDir(): string {
@@ -54,16 +91,17 @@ async function toBuffer(body: UploadBody): Promise<Buffer> {
   return Buffer.from(await body.arrayBuffer())
 }
 
-/** Stores an object on disk and returns its key. */
-export async function putObject(
-  key: string,
-  body: UploadBody,
-  options?: { contentType?: string }
-): Promise<string> {
+/**
+ * Stores an object on disk and returns its key. The stored type comes from the key's
+ * extension; keys with an extension outside CONTENT_TYPES are rejected.
+ */
+export async function putObject(key: string, body: UploadBody): Promise<string> {
+  const contentType = contentTypeFor(key)
+  if (!contentType) throw new Error(`Unsupported file type: ${extname(key) || "no extension"}`)
   const filePath = resolveKeyPath(key)
   mkdirSync(dirname(filePath), { recursive: true })
   writeFileSync(filePath, await toBuffer(body))
-  writeFileSync(metaPath(filePath), JSON.stringify({ contentType: options?.contentType ?? null }))
+  writeFileSync(metaPath(filePath), JSON.stringify({ contentType }))
   return key
 }
 
@@ -96,13 +134,9 @@ export async function getObject(key: string): Promise<StoredObject | null> {
   const stats = statSync(filePath)
   const body = readFileSync(filePath)
 
-  let contentType = CONTENT_TYPES[extname(filePath).toLowerCase()] ?? "application/octet-stream"
-  try {
-    const meta = JSON.parse(readFileSync(metaPath(filePath), "utf8")) as { contentType?: string | null }
-    if (meta?.contentType) contentType = meta.contentType
-  } catch {
-    // sidecar missing or malformed — fall back to extension mapping
-  }
+  // Always from the extension: older uploads stored the browser-supplied type in the
+  // sidecar, which could be text/html, so the sidecar is no longer trusted.
+  const contentType = contentTypeFor(filePath) ?? "application/octet-stream"
 
   return {
     body,

@@ -62,16 +62,18 @@ export async function uploadLibraryAssetAction(
     if (!(file instanceof File) || file.size === 0) return failure("Choose a file to upload.")
 
     if (target === "file") {
-      const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")
+      const isPdf = file.name.toLowerCase().endsWith(".pdf")
       if (!isPdf) return failure("Library books must be PDF files.")
       const key = mediaKey(LIBRARY_FILE_PREFIX.slice(0, -1), file.name)
-      await putObject(key, await file.arrayBuffer(), { contentType: "application/pdf" })
+      await putObject(key, await file.arrayBuffer())
       return success("Book uploaded.", { key, url: null, fileName: file.name })
     }
 
-    if (!IMAGE_TYPES.includes(file.type)) return failure("Covers must be PNG, JPG, WEBP or GIF images.")
+    if (!IMAGE_TYPES.includes(file.type) || !/\.(png|jpe?g|webp|gif)$/i.test(file.name)) {
+      return failure("Covers must be PNG, JPG, WEBP or GIF images.")
+    }
     const key = mediaKey(LIBRARY_COVER_PREFIX.slice(0, -1), file.name)
-    await putObject(key, await file.arrayBuffer(), { contentType: file.type })
+    await putObject(key, await file.arrayBuffer())
     return success("Cover uploaded.", { key, url: `/${key}`, fileName: file.name })
   } catch (error) {
     return toActionError(error)

@@ -8,11 +8,11 @@ import { readEnv } from "./runtime-env"
  * Values come from the process environment at runtime (see `runtime-env.ts`),
  * with sensible development defaults so tooling can run without full config.
  */
+/** Development-only fallback. Production refuses to sign or verify sessions with it. */
+export const DEV_SESSION_SECRET = "dev-only-secret-please-change-me-in-production-0123456789abcdef"
+
 const envSchema = z.object({
-  SESSION_SECRET: z
-    .string()
-    .min(16)
-    .default("dev-only-secret-please-change-me-in-production-0123456789abcdef"),
+  SESSION_SECRET: z.string().min(16).default(DEV_SESSION_SECRET),
   PAYMENT_PROVIDER: z.enum(["mock"]).default("mock"),
   NEXT_PUBLIC_APP_URL: z.string().default("http://localhost:3000"),
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),

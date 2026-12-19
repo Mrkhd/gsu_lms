@@ -22,6 +22,13 @@ export async function proxy(request: NextRequest) {
   const session = token ? await verifySessionToken(token) : null
 
   if (AUTH_ROUTES.includes(pathname) && session) {
+    // The session was revoked server-side (password change, suspension): drop the cookie
+    // and show the login form instead of redirecting back into the app (a loop).
+    if (request.nextUrl.searchParams.has("reauth")) {
+      const response = NextResponse.next()
+      response.cookies.delete(SESSION_COOKIE)
+      return response
+    }
     return NextResponse.redirect(new URL(roleHome(session.role), request.url))
   }
 

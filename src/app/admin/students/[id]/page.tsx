@@ -1,6 +1,6 @@
 import Link from "next/link"
 import { notFound } from "next/navigation"
-import { ArrowLeft, School } from "lucide-react"
+import { ArrowLeft, School, Wallet } from "lucide-react"
 
 import { PageHeader } from "@/components/dashboard-shell"
 import { CourseLockList } from "@/components/admin/course-lock-list"
@@ -33,12 +33,20 @@ export default async function StudentAccessPage({
         title={fullName(student.profile, student.email)}
         description="Assign semesters and lock individual courses for this student."
         actions={
-          <Button asChild variant="outline" size="sm">
-            <Link href="/admin/students">
-              <ArrowLeft />
-              All students
-            </Link>
-          </Button>
+          <div className="flex gap-2">
+            <Button asChild variant="outline" size="sm">
+              <Link href="/admin/students">
+                <ArrowLeft />
+                All students
+              </Link>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link href={`/admin/finance/students/${student.id}`}>
+                <Wallet />
+                Fees & payments
+              </Link>
+            </Button>
+          </div>
         }
       />
 
