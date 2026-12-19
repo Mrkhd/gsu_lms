@@ -10,7 +10,6 @@ import {
   ChevronRight,
   CircleCheck,
   ClipboardList,
-  ExternalLink,
   Eye,
   FileText,
   Home,
@@ -21,6 +20,7 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 
+import { PdfViewer } from "@/components/library/pdf-viewer"
 import { VideoPlayer as ThemedVideoPlayer } from "@/components/learn/video-player"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -106,6 +106,7 @@ export function LearningExperience({
   expiresAt,
   daysLeft,
   preview,
+  watermark = "GSU Postgraduate",
   children,
 }: {
   course: { id: string; slug: string; title: string }
@@ -118,6 +119,8 @@ export function LearningExperience({
   expiresAt: string | null
   daysLeft: number | null
   preview?: LearningPreview
+  /** Identity stamped on protected lesson PDF pages. */
+  watermark?: string
   /** Non-lesson content (an assignment) to show instead of a lesson. */
   children?: React.ReactNode
 }) {
@@ -192,20 +195,29 @@ export function LearningExperience({
         variant="outline"
         disabled={!prev}
         onClick={() => prev && router.push(prev.href)}
+        aria-label="Previous activity"
+        className="min-w-0 px-2 sm:px-2.5"
       >
         <ChevronLeft />
-        Previous
+        <span className="hidden sm:inline">Previous</span>
       </Button>
-      <Button variant={currentDone ? "secondary" : "default"} onClick={onToggleComplete}>
+      <Button
+        variant={currentDone ? "secondary" : "default"}
+        onClick={onToggleComplete}
+        className="min-w-0 px-2 sm:px-2.5"
+      >
         {currentDone ? <CircleCheck /> : <Check />}
-        {currentDone ? "Completed" : "Mark complete"}
+        <span className="sm:hidden">{currentDone ? "Done" : "Complete"}</span>
+        <span className="hidden sm:inline">{currentDone ? "Completed" : "Mark complete"}</span>
       </Button>
       <Button
         variant="outline"
         disabled={!next}
         onClick={() => next && router.push(next.href)}
+        aria-label="Next activity"
+        className="min-w-0 px-2 sm:px-2.5"
       >
-        Next
+        <span className="hidden sm:inline">Next</span>
         <ChevronRight />
       </Button>
     </>
@@ -287,17 +299,17 @@ export function LearningExperience({
           ) : current ? (
             current.type === "PDF" && current.pdfUrl ? (
               <div className="flex h-full flex-col">
-                <div className="min-h-0 flex-1">
-                  <LessonBody lesson={current} />
+                <div className="min-h-0 flex-1 overflow-hidden">
+                  <LessonBody lesson={current} watermark={watermark} />
                 </div>
-                <div className="flex flex-col gap-2 border-t bg-background p-2 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center justify-between gap-2 border-t bg-background p-2">
                   {controls}
                 </div>
               </div>
             ) : (
               <div className="mx-auto max-w-4xl space-y-6 p-4 sm:p-6">
-                <LessonBody lesson={current} />
-                <div className="flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
+                <LessonBody lesson={current} watermark={watermark} />
+                <div className="flex items-center justify-between gap-2 border-t pt-4">
                   {controls}
                 </div>
               </div>
@@ -561,18 +573,17 @@ function PreviewBanner({ preview }: { preview: LearningPreview }) {
   )
 }
 
-function LessonBody({ lesson }: { lesson: LearningLesson }) {
+function LessonBody({ lesson, watermark }: { lesson: LearningLesson; watermark: string }) {
   if (lesson.type === "PDF" && lesson.pdfUrl) {
     return (
-      <div className="relative h-full w-full">
-        <iframe src={lesson.pdfUrl} title={lesson.title} className="h-full w-full border-0" />
-        <Button asChild size="sm" variant="secondary" className="absolute top-2 right-2 shadow">
-          <a href={lesson.pdfUrl} target="_blank" rel="noopener noreferrer">
-            <ExternalLink />
-            Open in new tab
-          </a>
-        </Button>
-      </div>
+      <PdfViewer
+        src={lesson.pdfUrl}
+        title={lesson.title}
+        watermark={watermark}
+        embedded
+        noun="document"
+        info={{ source: lesson.sectionTitle }}
+      />
     )
   }
 

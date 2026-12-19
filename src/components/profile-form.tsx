@@ -16,6 +16,7 @@ export function ProfileForm({
   defaults: {
     firstName: string
     lastName: string
+    phone: string
     headline: string
     bio: string
     avatarUrl: string
@@ -48,6 +49,21 @@ export function ProfileForm({
           <Label htmlFor="lastName">Last name</Label>
           <Input id="lastName" name="lastName" defaultValue={defaults.lastName} />
         </div>
+      </div>
+
+      <div className="space-y-2">
+        <Label htmlFor="phone">Phone number</Label>
+        <Input
+          id="phone"
+          name="phone"
+          type="tel"
+          autoComplete="tel"
+          defaultValue={defaults.phone}
+          placeholder="+252 61 234 5678"
+        />
+        {state.status === "error" && state.fieldErrors?.phone ? (
+          <p className="text-sm text-destructive">{state.fieldErrors.phone[0]}</p>
+        ) : null}
       </div>
 
       <div className="space-y-2">

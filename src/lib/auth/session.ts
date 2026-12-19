@@ -6,20 +6,24 @@ import { DEV_SESSION_SECRET, env } from "@/lib/env"
 export const SESSION_COOKIE = "lms_session"
 export const SESSION_MAX_AGE = 60 * 60 * 24 * 30 // 30 days
 
+const PUBLIC_SECRETS = [
+  DEV_SESSION_SECRET,
+  "change-me-to-a-long-random-string-at-least-32-chars",
+]
+
 let cachedKey: Uint8Array | null = null
 
 /**
- * The signing key. In production a real SESSION_SECRET is mandatory: with the public
- * development fallback anyone could forge a login for any account, so we fail closed.
- * Checked on first use (not at import) so `next build` works without runtime secrets.
+ * Signing key. In production a real SESSION_SECRET is mandatory: with a public
+ * fallback anyone could forge a session for any account, so we fail closed.
+ * Computed lazily so `next build` works without runtime secrets.
  */
 function secretKey(): Uint8Array {
   if (cachedKey) return cachedKey
   const secret = env.SESSION_SECRET
-  // Both the built-in fallback and the .env.example placeholder are public.
-  const publicSecrets = [DEV_SESSION_SECRET, "change-me-to-a-long-random-string-at-least-32-chars"]
-  if (env.NODE_ENV === "production" && publicSecrets.includes(secret)) {
-    const message = "SESSION_SECRET is missing or a public placeholder: refusing to sign or accept logins in production."
+  if (env.NODE_ENV === "production" && (PUBLIC_SECRETS.includes(secret) || secret.length < 32)) {
+    const message =
+      "SESSION_SECRET is missing or too weak: refusing to sign or accept sessions in production."
     console.error(message)
     throw new Error(message)
   }
@@ -57,8 +61,8 @@ export async function verifySessionToken(token: string): Promise<SessionUser | n
     if (typeof id !== "string" || typeof email !== "string" || typeof role !== "string") {
       return null
     }
-    const sv = typeof payload.sv === "number" ? payload.sv : 0
-    return { id, email, role: role as Role, sessionVersion: sv }
+    const sessionVersion = typeof payload.sv === "number" ? payload.sv : 0
+    return { id, email, role: role as Role, sessionVersion }
   } catch {
     return null
   }

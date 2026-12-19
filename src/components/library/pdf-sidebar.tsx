@@ -96,6 +96,7 @@ export function PdfSidebar({
   doc,
   pageSize,
   outline,
+  noun = "book",
   tab,
   onTabChange,
   currentPage,
@@ -105,6 +106,7 @@ export function PdfSidebar({
   doc: PDFDocumentProxy
   pageSize: { width: number; height: number }
   outline: OutlineNode[]
+  noun?: string
   tab: "contents" | "pages"
   onTabChange: (tab: "contents" | "pages") => void
   currentPage: number
@@ -112,7 +114,7 @@ export function PdfSidebar({
   onClose: () => void
 }) {
   return (
-    <aside className="absolute inset-y-0 left-0 z-20 flex w-64 max-w-[85%] flex-col lg:w-72 border-r bg-background shadow-lg md:static md:max-w-none md:shadow-none">
+    <aside className="absolute inset-y-0 left-0 z-20 flex w-72 max-w-[85%] flex-col border-r bg-background shadow-lg md:static md:max-w-none md:shadow-none lg:w-72">
       <div className="flex items-center gap-1 border-b p-1.5">
         <div className="grid flex-1 grid-cols-2 rounded-md bg-muted p-0.5 text-xs font-medium">
           {(["contents", "pages"] as const).map((value) => (
@@ -122,7 +124,7 @@ export function PdfSidebar({
               onClick={() => onTabChange(value)}
               aria-pressed={tab === value}
               className={cn(
-                "rounded px-2 py-1 text-muted-foreground transition-colors",
+                "rounded px-2 py-1.5 text-muted-foreground transition-colors md:py-1",
                 tab === value && "bg-background text-foreground shadow-sm"
               )}
             >
@@ -130,13 +132,24 @@ export function PdfSidebar({
             </button>
           ))}
         </div>
-        <Button variant="ghost" size="icon-sm" aria-label="Close sidebar" onClick={onClose}>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-9 sm:size-7"
+          aria-label="Close sidebar"
+          onClick={onClose}
+        >
           <X />
         </Button>
       </div>
 
       {tab === "contents" ? (
-        <OutlinePanel outline={outline} currentPage={currentPage} onSelectPage={onSelectPage} />
+        <OutlinePanel
+          outline={outline}
+          noun={noun}
+          currentPage={currentPage}
+          onSelectPage={onSelectPage}
+        />
       ) : (
         <ThumbnailPanel
           doc={doc}
@@ -151,10 +164,12 @@ export function PdfSidebar({
 
 function OutlinePanel({
   outline,
+  noun,
   currentPage,
   onSelectPage,
 }: {
   outline: OutlineNode[]
+  noun: string
   currentPage: number
   onSelectPage: (page: number) => void
 }) {
@@ -173,7 +188,7 @@ function OutlinePanel({
   if (outline.length === 0) {
     return (
       <p className="p-4 text-sm text-muted-foreground">
-        This book has no table of contents. Use the Pages tab to browse.
+        This {noun} has no table of contents. Use the Pages tab to browse.
       </p>
     )
   }
@@ -231,7 +246,7 @@ function OutlinePanel({
     })
 
   return (
-    <div ref={containerRef} className="flex-1 overflow-y-auto p-1.5">
+    <div ref={containerRef} className="flex-1 overflow-y-auto overscroll-contain p-1.5">
       <ul>{renderNodes(outline, 0)}</ul>
     </div>
   )
@@ -259,7 +274,7 @@ function ThumbnailPanel({
   }, [currentPage])
 
   return (
-    <div ref={containerRef} className="flex-1 overflow-y-auto py-3">
+    <div ref={containerRef} className="flex-1 overflow-y-auto overscroll-contain py-3">
       <div className="flex flex-col items-center gap-3">
         {Array.from({ length: doc.numPages }, (_, index) => (
           <Thumbnail

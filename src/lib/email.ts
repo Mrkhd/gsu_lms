@@ -166,6 +166,79 @@ Galmudug State University`
   })
 }
 
+/** Password reset link. Valid for 30 minutes and usable once. */
+export async function sendPasswordResetEmail(params: { to: string; name: string; token: string }) {
+  const { to, name, token } = params
+  const resetUrl = `${env.NEXT_PUBLIC_APP_URL.replace(/\/$/, "")}/reset-password?token=${encodeURIComponent(token)}`
+  const safeName = name || to
+  const subject = "Reset your GSU Postgraduate password"
+
+  const text = `Dear ${safeName},
+
+We received a request to reset the password for your GSU Postgraduate LMS account (${to}).
+
+Open this link within 30 minutes to choose a new password:
+${resetUrl}
+
+This link can only be used once. If you did not request a password reset, you can ignore this email and your password will stay the same.
+
+For your security, never share this link with anyone. University staff will never ask you for your password.
+
+Best regards,
+Galmudug State University Postgraduate Office`
+
+  const html = emailLayout(
+    subject,
+    `<p>Dear ${escapeHtml(safeName)},</p>
+     <p>We received a request to reset the password for your GSU Postgraduate LMS account (<strong>${escapeHtml(to)}</strong>).</p>
+     <p>This link is valid for <strong>30 minutes</strong> and can only be used once:</p>
+     <p style="margin:20px 0"><a href="${escapeHtml(resetUrl)}" style="display:inline-block;background:#7f1d1d;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none;font-size:14px">Reset password</a></p>
+     <p style="font-size:12px;color:#555">Or copy this address into your browser:<br /><span style="word-break:break-all">${escapeHtml(resetUrl)}</span></p>
+     <p>If you did not request a password reset, you can ignore this email and your password will stay the same.</p>
+     <p>For your security, never share this link with anyone. University staff will never ask you for your password.</p>`
+  )
+
+  return sendEmail({ to, subject, html, text })
+}
+
+/** Security notification after a password is changed or reset. Never includes the password. */
+export async function sendPasswordChangedEmail(params: {
+  to: string
+  name: string
+  byAdmin?: boolean
+}) {
+  const { to, name, byAdmin = false } = params
+  const safeName = name || to
+  const loginUrl = `${env.NEXT_PUBLIC_APP_URL.replace(/\/$/, "")}/login`
+  const subject = "Your GSU Postgraduate password was changed"
+  const intro = byAdmin
+    ? "An administrator has changed the password for your GSU Postgraduate LMS account."
+    : "The password for your GSU Postgraduate LMS account was changed."
+
+  const text = `Dear ${safeName},
+
+${intro}
+
+All devices that were signed in have been signed out. You can sign in with your new password here:
+${loginUrl}
+
+If you did not expect this change, contact the university administration immediately.
+
+Best regards,
+Galmudug State University Postgraduate Office`
+
+  const html = emailLayout(
+    subject,
+    `<p>Dear ${escapeHtml(safeName)},</p>
+     <p>${escapeHtml(intro)}</p>
+     <p>All devices that were signed in have been signed out. You can sign in with your new password here:</p>
+     <p style="margin:20px 0"><a href="${escapeHtml(loginUrl)}" style="display:inline-block;background:#7f1d1d;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none;font-size:14px">Sign in</a></p>
+     <p>If you did not expect this change, contact the university administration immediately.</p>`
+  )
+
+  return sendEmail({ to, subject, html, text })
+}
+
 /** Splits recipients into Resend-safe batches (max 50 per request). */
 export function chunkRecipients(emails: string[], size = 50) {
   const chunks: string[][] = []

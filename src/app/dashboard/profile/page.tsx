@@ -24,6 +24,7 @@ export default async function ProfilePage() {
             defaults={{
               firstName: profile?.firstName ?? "",
               lastName: profile?.lastName ?? "",
+              phone: profile?.phone ?? "",
               headline: profile?.headline ?? "",
               bio: profile?.bio ?? "",
               avatarUrl: profile?.avatarUrl ?? "",

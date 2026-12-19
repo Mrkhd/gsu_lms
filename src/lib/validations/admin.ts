@@ -1,5 +1,6 @@
 import { z } from "zod"
 
+import { newPasswordField, phoneField } from "./auth"
 import { accessDurationField } from "./course"
 
 export const roleEnum = z.enum(["ADMIN", "INSTRUCTOR", "STUDENT"])
@@ -60,9 +61,30 @@ export const createUserSchema = z.object({
   firstName: z.string().trim().min(1).max(80),
   lastName: z.string().trim().min(1).max(80),
   email: z.email().trim().toLowerCase(),
-  password: z.string().min(8).max(100),
+  phone: phoneField,
+  password: newPasswordField,
   role: roleEnum,
 })
+
+export const adminUpdateUserDetailsSchema = z.object({
+  userId: z.string().min(1, "User is required"),
+  firstName: z.string().trim().min(1, "First name is required").max(80),
+  lastName: z.string().trim().min(1, "Last name is required").max(80),
+  email: z.email("Enter a valid email address").trim().toLowerCase(),
+  phone: phoneField,
+})
+
+export const adminSetPasswordSchema = z
+  .object({
+    userId: z.string().min(1, "User is required"),
+    adminPassword: z.string().min(1, "Enter your administrator password"),
+    newPassword: newPasswordField,
+    confirmPassword: z.string().min(1, "Confirm the new password"),
+  })
+  .refine((data) => data.newPassword === data.confirmPassword, {
+    message: "Passwords do not match",
+    path: ["confirmPassword"],
+  })
 
 export type GrantEnrollmentInput = z.infer<typeof grantEnrollmentSchema>
 export type UpdateEnrollmentInput = z.infer<typeof updateEnrollmentSchema>

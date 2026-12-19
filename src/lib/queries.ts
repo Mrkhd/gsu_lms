@@ -751,7 +751,8 @@ export async function getInstructors(options: { search?: string; status?: UserSt
           ? or(
               like(users.email, `%${options.search}%`),
               like(profiles.firstName, `%${options.search}%`),
-              like(profiles.lastName, `%${options.search}%`)
+              like(profiles.lastName, `%${options.search}%`),
+              like(profiles.phone, `%${options.search}%`)
             )
           : undefined
       )
@@ -773,7 +774,8 @@ export async function getStudents(options: { search?: string; status?: UserStatu
       ? or(
           like(users.email, `%${options.search}%`),
           like(profiles.firstName, `%${options.search}%`),
-          like(profiles.lastName, `%${options.search}%`)
+          like(profiles.lastName, `%${options.search}%`),
+          like(profiles.phone, `%${options.search}%`)
         )
       : undefined
   )

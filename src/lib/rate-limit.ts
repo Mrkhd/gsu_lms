@@ -74,6 +74,16 @@ export const LIMITS = {
   loginPerIp: { max: 30, windowMs: 15 * 60_000 },
   register: { max: 5, windowMs: 60 * 60_000 },
   publicForm: { max: 10, windowMs: 10 * 60_000 },
+  /** Password reset emails requested for one address. */
+  passwordResetRequestPerEmail: { max: 3, windowMs: 15 * 60_000 },
+  /** Password reset emails requested from one IP across all addresses. */
+  passwordResetRequestPerIp: { max: 10, windowMs: 60 * 60_000 },
+  /** Password reset form submissions from one IP. */
+  passwordResetSubmitPerIp: { max: 10, windowMs: 15 * 60_000 },
   /** Wrong current password on the change-password form. */
   changePassword: { max: 5, windowMs: 15 * 60_000 },
+  /** Password changes performed by an administrator. */
+  adminPasswordChange: { max: 30, windowMs: 60 * 60_000 },
+  /** Wrong administrator password when confirming a sensitive admin action. */
+  adminReauth: { max: 5, windowMs: 15 * 60_000 },
 } satisfies Record<string, Limit>
