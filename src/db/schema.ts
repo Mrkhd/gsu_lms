@@ -65,6 +65,7 @@ export const profiles = sqliteTable(
     userId: text("user_id").notNull(),
     firstName: text("first_name"),
     lastName: text("last_name"),
+    phone: text("phone"),
     headline: text("headline"),
     bio: text("bio"),
     avatarUrl: text("avatar_url"),

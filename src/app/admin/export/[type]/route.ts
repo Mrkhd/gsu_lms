@@ -108,10 +108,11 @@ export async function GET(
       })
       return csvResponse(
         filename,
-        ["Name", "Email", "Status", "Enrollments", "Joined"],
+        ["Name", "Email", "Phone", "Status", "Enrollments", "Joined"],
         rows.map((student) => [
           fullName(student.profile, student.email),
           student.email,
+          student.profile?.phone ?? "",
           student.status,
           student._count.enrollments,
           isoDate(student.createdAt),
@@ -125,10 +126,11 @@ export async function GET(
       })
       return csvResponse(
         filename,
-        ["Name", "Email", "Status", "Courses", "Joined"],
+        ["Name", "Email", "Phone", "Status", "Courses", "Joined"],
         rows.map((instructor) => [
           fullName(instructor.profile, instructor.email),
           instructor.email,
+          instructor.profile?.phone ?? "",
           instructor.status,
           instructor._count.instructorCourses,
           isoDate(instructor.createdAt),

@@ -12,10 +12,21 @@ export const newPasswordField = z
     message: "Password must be 72 bytes or fewer",
   })
 
+/** Optional phone number; when provided it may only contain digits and common formatting. */
+export const phoneField = z
+  .string()
+  .trim()
+  .max(30, "Phone number is too long")
+  .refine((value) => value === "" || /^\+?[0-9()\-.\s]{6,}$/.test(value), {
+    message: "Enter a valid phone number",
+  })
+  .optional()
+
 export const registerSchema = z.object({
   firstName: z.string().trim().min(1, "First name is required").max(80),
   lastName: z.string().trim().min(1, "Last name is required").max(80),
   email: z.email("Enter a valid email address").trim().toLowerCase(),
+  phone: phoneField,
   password: newPasswordField,
 })
 
@@ -57,6 +68,7 @@ export const resetPasswordSchema = z
 export const profileSchema = z.object({
   firstName: z.string().trim().max(80).optional().or(z.literal("")),
   lastName: z.string().trim().max(80).optional().or(z.literal("")),
+  phone: phoneField,
   headline: z.string().trim().max(140).optional().or(z.literal("")),
   bio: z.string().trim().max(2000).optional().or(z.literal("")),
   avatarUrl: z.string().trim().url("Enter a valid URL").optional().or(z.literal("")),

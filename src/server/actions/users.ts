@@ -2,7 +2,7 @@
 
 import { cookies } from "next/headers"
 import { revalidatePath } from "next/cache"
-import { eq } from "drizzle-orm"
+import { and, eq, ne } from "drizzle-orm"
 
 import { getDb } from "@/db/client"
 import { profiles, users } from "@/db/schema"
@@ -13,7 +13,11 @@ import { revokePasswordResetTokens } from "@/lib/auth/password-reset"
 import { consume, hit, isAllowed, LIMITS, reset } from "@/lib/auth/rate-limit"
 import { createSessionToken, SESSION_COOKIE, sessionCookieOptions } from "@/lib/auth/session"
 import { sendPasswordChangedEmail, sendWelcomeEmail } from "@/lib/email"
-import { adminSetPasswordSchema, createUserSchema } from "@/lib/validations"
+import {
+  adminSetPasswordSchema,
+  adminUpdateUserDetailsSchema,
+  createUserSchema,
+} from "@/lib/validations"
 import {
   failure,
   formDataToObject,
@@ -36,7 +40,7 @@ export async function createUserAction(
   const admin = await requireActionRole("ADMIN")
   const parsed = createUserSchema.safeParse(formDataToObject(formData))
   if (!parsed.success) return fromZodError(parsed.error)
-  const { firstName, lastName, email, password, role } = parsed.data
+  const { firstName, lastName, email, phone, password, role } = parsed.data
   try {
     const db = getDb()
     const [existing] = await db
@@ -51,7 +55,9 @@ export async function createUserAction(
     }
     const passwordHash = await hashPassword(password)
     const [user] = await db.insert(users).values({ email, passwordHash, role }).returning()
-    await db.insert(profiles).values({ userId: user.id, firstName, lastName })
+    await db
+      .insert(profiles)
+      .values({ userId: user.id, firstName, lastName, phone: phone || null })
 
     await sendWelcomeEmail({
       to: email,
@@ -91,6 +97,68 @@ export async function updateUserStatusAction(
     await db.update(users).set({ status, updatedAt: new Date() }).where(eq(users.id, userId))
     refreshUsers()
     return success(status === "SUSPENDED" ? "User suspended." : "User activated.")
+  } catch (error) {
+    return toActionError(error)
+  }
+}
+
+export async function adminUpdateUserDetailsAction(
+  _prev: ActionState,
+  formData: FormData
+): Promise<ActionState> {
+  await requireActionRole("ADMIN")
+  const parsed = adminUpdateUserDetailsSchema.safeParse(formDataToObject(formData))
+  if (!parsed.success) return fromZodError(parsed.error)
+  const { userId, firstName, lastName, email, phone } = parsed.data
+
+  try {
+    const db = getDb()
+    const [target] = await db
+      .select({ id: users.id, email: users.email })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1)
+    if (!target) return failure("User not found.")
+
+    if (email !== target.email) {
+      const [conflict] = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(and(eq(users.email, email), ne(users.id, userId)))
+        .limit(1)
+      if (conflict) {
+        return failure("An account with that email already exists.", {
+          email: ["Email already registered"],
+        })
+      }
+    }
+
+    const now = new Date()
+    await db.update(users).set({ email, updatedAt: now }).where(eq(users.id, userId))
+
+    const profileValues = {
+      userId,
+      firstName,
+      lastName,
+      phone: phone || null,
+    }
+    await db
+      .insert(profiles)
+      .values(profileValues)
+      .onConflictDoUpdate({
+        target: profiles.userId,
+        set: {
+          firstName,
+          lastName,
+          phone: phone || null,
+          updatedAt: now,
+        },
+      })
+
+    refreshUsers()
+    revalidatePath(`/admin/students/${userId}`)
+    revalidatePath("/dashboard/profile")
+    return success("User details updated.")
   } catch (error) {
     return toActionError(error)
   }

@@ -3,6 +3,7 @@ import type { UserStatus } from "@/db/types"
 import { GraduationCap, Plus } from "lucide-react"
 
 import { ActionButton } from "@/components/action-button"
+import { EditUserDialog } from "@/components/admin/edit-user-dialog"
 import { ExportButton } from "@/components/admin/export-button"
 import { SetPasswordDialog } from "@/components/admin/set-password-dialog"
 import { TableFilters, USER_STATUS_OPTIONS } from "@/components/admin/table-filters"
@@ -97,6 +98,9 @@ export default async function StudentsPage({
                           {fullName(student.profile, student.email)}
                         </p>
                         <p className="text-xs text-muted-foreground">{student.email}</p>
+                        {student.profile?.phone ? (
+                          <p className="text-xs text-muted-foreground">{student.profile.phone}</p>
+                        ) : null}
                       </div>
                     </div>
                   </TableCell>
@@ -134,6 +138,21 @@ export default async function StudentsPage({
                         >
                           {student.status === "SUSPENDED" ? "Activate" : "Suspend"}
                         </ActionButton>
+                        <EditUserDialog
+                          userId={student.id}
+                          userLabel={fullName(student.profile, student.email)}
+                          defaults={{
+                            firstName: student.profile?.firstName ?? "",
+                            lastName: student.profile?.lastName ?? "",
+                            email: student.email,
+                            phone: student.profile?.phone ?? "",
+                          }}
+                          trigger={
+                            <Button type="button" variant="ghost" size="sm">
+                              Edit
+                            </Button>
+                          }
+                        />
                         <SetPasswordDialog
                           userId={student.id}
                           userLabel={fullName(student.profile, student.email)}

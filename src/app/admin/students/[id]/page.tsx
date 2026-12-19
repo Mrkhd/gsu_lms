@@ -4,6 +4,7 @@ import { ArrowLeft, School } from "lucide-react"
 
 import { PageHeader } from "@/components/dashboard-shell"
 import { CourseLockList } from "@/components/admin/course-lock-list"
+import { EditUserDialog } from "@/components/admin/edit-user-dialog"
 import { SetPasswordDialog } from "@/components/admin/set-password-dialog"
 import { StatusBadge } from "@/components/status-badge"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
@@ -32,9 +33,24 @@ export default async function StudentAccessPage({
     <div>
       <PageHeader
         title={fullName(student.profile, student.email)}
-        description="Assign semesters and lock individual courses for this student."
+        description="Edit details, assign semesters and lock individual courses for this student."
         actions={
           <>
+            <EditUserDialog
+              userId={student.id}
+              userLabel={fullName(student.profile, student.email)}
+              defaults={{
+                firstName: student.profile?.firstName ?? "",
+                lastName: student.profile?.lastName ?? "",
+                email: student.email,
+                phone: student.profile?.phone ?? "",
+              }}
+              trigger={
+                <Button type="button" variant="outline" size="sm">
+                  Edit details
+                </Button>
+              }
+            />
             <SetPasswordDialog
               userId={student.id}
               userLabel={fullName(student.profile, student.email)}
@@ -61,6 +77,9 @@ export default async function StudentAccessPage({
         <div className="min-w-0">
           <p className="font-medium">{fullName(student.profile, student.email)}</p>
           <p className="text-sm text-muted-foreground">{student.email}</p>
+          {student.profile?.phone ? (
+            <p className="text-sm text-muted-foreground">{student.profile.phone}</p>
+          ) : null}
         </div>
         <div className="ml-auto flex items-center gap-2">
           <StatusBadge status={student.status} />

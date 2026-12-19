@@ -31,6 +31,19 @@ export function RegisterForm() {
         <Input id="email" name="email" type="email" autoComplete="email" required />
       </div>
       <div className="space-y-2">
+        <Label htmlFor="phone">Phone number</Label>
+        <Input
+          id="phone"
+          name="phone"
+          type="tel"
+          autoComplete="tel"
+          placeholder="+252 61 234 5678"
+        />
+        {state.status === "error" && state.fieldErrors?.phone ? (
+          <p className="text-sm text-destructive">{state.fieldErrors.phone[0]}</p>
+        ) : null}
+      </div>
+      <div className="space-y-2">
         <Label htmlFor="password">Password</Label>
         <Input
           id="password"

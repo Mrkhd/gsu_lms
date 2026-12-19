@@ -55,7 +55,7 @@ export async function registerAction(
 ): Promise<ActionState> {
   const parsed = registerSchema.safeParse(formDataToObject(formData))
   if (!parsed.success) return fromZodError(parsed.error)
-  const { firstName, lastName, email, password } = parsed.data
+  const { firstName, lastName, email, phone, password } = parsed.data
   if (!consume(`register:${await clientIp()}`, LIMITS.register)) {
     return failure("Too many sign-up attempts from your network. Please try again later.")
   }
@@ -78,7 +78,9 @@ export async function registerAction(
       .insert(users)
       .values({ email, passwordHash, role: "STUDENT" })
       .returning()
-    await db.insert(profiles).values({ userId: user.id, firstName, lastName })
+    await db
+      .insert(profiles)
+      .values({ userId: user.id, firstName, lastName, phone: phone || null })
     role = user.role
     const token = await createSessionToken({ id: user.id, email: user.email, role: user.role })
     const store = await cookies()
@@ -323,7 +325,7 @@ export async function updateProfileAction(
   const user = await requireActionUser()
   const parsed = profileSchema.safeParse(formDataToObject(formData))
   if (!parsed.success) return fromZodError(parsed.error)
-  const { firstName, lastName, headline, bio, avatarUrl } = parsed.data
+  const { firstName, lastName, phone, headline, bio, avatarUrl } = parsed.data
 
   try {
     const db = getDb()
@@ -331,6 +333,7 @@ export async function updateProfileAction(
       userId: user.id,
       firstName: firstName || null,
       lastName: lastName || null,
+      phone: phone || null,
       headline: headline || null,
       bio: bio || null,
       avatarUrl: avatarUrl || null,

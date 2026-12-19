@@ -61,6 +61,13 @@ export function UserCreateDialog({
             <Input id="user-email" name="email" type="email" required />
           </div>
           <div className="space-y-2">
+            <Label htmlFor="user-phone">Phone number</Label>
+            <Input id="user-phone" name="phone" type="tel" autoComplete="off" placeholder="+252 61 234 5678" />
+            {state.status === "error" && state.fieldErrors?.phone ? (
+              <p className="text-sm text-destructive">{state.fieldErrors.phone[0]}</p>
+            ) : null}
+          </div>
+          <div className="space-y-2">
             <Label htmlFor="user-password">Temporary password</Label>
             <Input id="user-password" name="password" type="text" minLength={8} required />
           </div>
