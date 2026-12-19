@@ -195,20 +195,29 @@ export function LearningExperience({
         variant="outline"
         disabled={!prev}
         onClick={() => prev && router.push(prev.href)}
+        aria-label="Previous activity"
+        className="min-w-0 px-2 sm:px-2.5"
       >
         <ChevronLeft />
-        Previous
+        <span className="hidden sm:inline">Previous</span>
       </Button>
-      <Button variant={currentDone ? "secondary" : "default"} onClick={onToggleComplete}>
+      <Button
+        variant={currentDone ? "secondary" : "default"}
+        onClick={onToggleComplete}
+        className="min-w-0 px-2 sm:px-2.5"
+      >
         {currentDone ? <CircleCheck /> : <Check />}
-        {currentDone ? "Completed" : "Mark complete"}
+        <span className="sm:hidden">{currentDone ? "Done" : "Complete"}</span>
+        <span className="hidden sm:inline">{currentDone ? "Completed" : "Mark complete"}</span>
       </Button>
       <Button
         variant="outline"
         disabled={!next}
         onClick={() => next && router.push(next.href)}
+        aria-label="Next activity"
+        className="min-w-0 px-2 sm:px-2.5"
       >
-        Next
+        <span className="hidden sm:inline">Next</span>
         <ChevronRight />
       </Button>
     </>
@@ -293,14 +302,14 @@ export function LearningExperience({
                 <div className="min-h-0 flex-1 overflow-hidden">
                   <LessonBody lesson={current} watermark={watermark} />
                 </div>
-                <div className="flex flex-col gap-2 border-t bg-background p-2 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center justify-between gap-2 border-t bg-background p-2">
                   {controls}
                 </div>
               </div>
             ) : (
               <div className="mx-auto max-w-4xl space-y-6 p-4 sm:p-6">
                 <LessonBody lesson={current} watermark={watermark} />
-                <div className="flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center justify-between gap-2 border-t pt-4">
                   {controls}
                 </div>
               </div>

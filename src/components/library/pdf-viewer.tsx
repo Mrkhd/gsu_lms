@@ -99,6 +99,9 @@ export function PdfViewer({
   // Text typed into the page box; null while not editing.
   const [pageDraft, setPageDraft] = React.useState<string | null>(null)
   const [fullscreen, setFullscreen] = React.useState(false)
+  // Overlay fullscreen for browsers (notably iOS Safari) without the Fullscreen API.
+  const [fallbackFullscreen, setFallbackFullscreen] = React.useState(false)
+  const isFullscreen = fullscreen || fallbackFullscreen
   const [sidebarOpen, setSidebarOpen] = React.useState(false)
   const [infoOpen, setInfoOpen] = React.useState(false)
   const [sidebarTab, setSidebarTab] = React.useState<"contents" | "pages">("pages")
@@ -106,6 +109,10 @@ export function PdfViewer({
   const currentPageRef = React.useRef(1)
 
   const numPages = doc?.numPages ?? 0
+  // Phones get tighter page margins and gaps so the page fills more of the screen.
+  const compact = containerWidth > 0 && containerWidth < 640
+  const pageGap = compact ? 10 : PAGE_GAP
+  const sidePadding = compact ? 10 : SIDE_PADDING
 
   // Load the document (range requests: only the pages being read are fetched).
   React.useEffect(() => {
@@ -165,7 +172,7 @@ export function PdfViewer({
 
   const fitScale =
     baseSize && containerWidth
-      ? Math.max(0.25, Math.min(3, (containerWidth - SIDE_PADDING) / baseSize.width))
+      ? Math.max(0.25, Math.min(3, (containerWidth - sidePadding) / baseSize.width))
       : 1
   const scale = fitWidth ? fitScale : manualScale
 
@@ -189,12 +196,12 @@ export function PdfViewer({
       const target = Math.min(Math.max(1, page), numPages)
       const el = pageRefs.current[target - 1]
       if (el && scrollRef.current) {
-        scrollRef.current.scrollTo({ top: el.offsetTop - PAGE_GAP / 2 })
+        scrollRef.current.scrollTo({ top: el.offsetTop - pageGap / 2 })
       }
       currentPageRef.current = target
       setCurrentPage(target)
     },
-    [numPages]
+    [numPages, pageGap]
   )
 
   // Keep the reading position whenever the page size changes (zoom, fit width,
@@ -223,9 +230,25 @@ export function PdfViewer({
     changeScale({ fit: false, scale: next })
   }
 
-  const toggleFullscreen = () => {
-    if (document.fullscreenElement) void document.exitFullscreen()
-    else void rootRef.current?.requestFullscreen?.()
+  const toggleFullscreen = async () => {
+    if (document.fullscreenElement) {
+      await document.exitFullscreen().catch(() => {})
+      return
+    }
+    if (fallbackFullscreen) {
+      setFallbackFullscreen(false)
+      return
+    }
+    const el = rootRef.current
+    if (el && document.fullscreenEnabled && typeof el.requestFullscreen === "function") {
+      try {
+        await el.requestFullscreen()
+        return
+      } catch {
+        // Not allowed (e.g. iOS Safari): fall through to the CSS overlay.
+      }
+    }
+    setFallbackFullscreen(true)
   }
 
   React.useEffect(() => {
@@ -234,11 +257,24 @@ export function PdfViewer({
     return () => document.removeEventListener("fullscreenchange", onChange)
   }, [])
 
+  // Lock page scrolling while the CSS fullscreen overlay is open.
+  React.useEffect(() => {
+    if (!fallbackFullscreen) return
+    const previous = document.body.style.overflow
+    document.body.style.overflow = "hidden"
+    return () => {
+      document.body.style.overflow = previous
+    }
+  }, [fallbackFullscreen])
+
   // Block the save/print shortcuts while the reader is open.
   React.useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const key = event.key.toLowerCase()
-      if (key === "escape") setInfoOpen(false)
+      if (key === "escape") {
+        setInfoOpen(false)
+        setFallbackFullscreen(false)
+      }
       if ((event.ctrlKey || event.metaKey) && (key === "s" || key === "p")) {
         event.preventDefault()
         toast.info(`Downloading and printing are disabled for this ${noun}.`)
@@ -273,19 +309,20 @@ export function PdfViewer({
       onDragStart={(event) => event.preventDefault()}
       className={cn(
         "flex flex-col overflow-hidden bg-muted select-none",
-        fullscreen
-          ? "h-screen w-screen"
+        isFullscreen
+          ? "h-dvh w-screen"
           : embedded
             ? "h-full min-h-0"
-            : "h-[calc(100dvh-7rem)] min-h-[360px] rounded-xl border"
+            : "h-[calc(100dvh-7rem)] min-h-[360px] rounded-xl border",
+        fallbackFullscreen && "fixed inset-0 z-50"
       )}
-      style={!embedded && !fullscreen && fillHeight ? { height: fillHeight } : undefined}
+      style={!embedded && !isFullscreen && fillHeight ? { height: fillHeight } : undefined}
     >
       {/* Toolbar */}
-      <div className="relative z-30 flex flex-wrap items-center gap-1 border-b bg-background px-2 py-1.5">
-        <div className="flex items-center gap-1">
+      <div className="relative z-30 flex flex-wrap items-center gap-x-1 gap-y-1.5 border-b bg-background px-1.5 py-1.5 sm:flex-nowrap sm:px-2 sm:py-1.5">
+        <div className="flex min-w-0 flex-1 items-center gap-0.5">
           {backHref ? (
-            <Button asChild variant="ghost" size="icon-sm">
+            <Button asChild variant="ghost" size="icon" className="size-9 sm:size-7">
               <Link href={backHref} aria-label="Back to e-library" title="Back to e-library">
                 <ArrowLeft />
               </Link>
@@ -293,7 +330,8 @@ export function PdfViewer({
           ) : null}
           <Button
             variant={sidebarOpen ? "secondary" : "ghost"}
-            size="icon-sm"
+            size="icon"
+            className="size-9 sm:size-7"
             aria-label={sidebarOpen ? "Hide sidebar" : "Show contents and pages"}
             aria-pressed={sidebarOpen}
             title={sidebarOpen ? "Hide sidebar" : "Contents and pages"}
@@ -302,57 +340,16 @@ export function PdfViewer({
           >
             <PanelLeft />
           </Button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Previous page"
-            disabled={!numPages || currentPage <= 1}
-            onClick={() => goToPage(currentPage - 1)}
+          <h1
+            className="min-w-0 flex-1 truncate px-1 text-start text-sm font-medium sm:text-center"
+            title={title}
           >
-            <ChevronLeft />
-          </Button>
-          <form
-            onSubmit={(event) => {
-              event.preventDefault()
-              const value = Number(pageDraft)
-              if (pageDraft && Number.isFinite(value)) goToPage(value)
-              setPageDraft(null)
-            }}
-            className="flex items-center gap-1.5 text-sm"
-          >
-            <Input
-              value={pageDraft ?? String(currentPage)}
-              onChange={(event) => setPageDraft(event.target.value.replace(/\D/g, ""))}
-              onBlur={() => setPageDraft(null)}
-              inputMode="numeric"
-              aria-label="Page number"
-              className="h-7 w-12 px-1 text-center tabular-nums"
-              disabled={!numPages}
-            />
-            <span className="text-muted-foreground tabular-nums">/ {numPages || "–"}</span>
-          </form>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Next page"
-            disabled={!numPages || currentPage >= numPages}
-            onClick={() => goToPage(currentPage + 1)}
-          >
-            <ChevronRight />
-          </Button>
-        </div>
-
-        <h1
-          className="mx-auto hidden min-w-0 flex-1 truncate px-2 text-center text-sm font-medium sm:block"
-          title={title}
-        >
-          {title}
-        </h1>
-
-        <div className="ml-auto flex items-center gap-1 sm:ml-0">
+            {title}
+          </h1>
           <Button
             variant={infoOpen ? "secondary" : "ghost"}
-            size="icon-sm"
+            size="icon"
+            className="size-9 sm:size-7"
             aria-label={`About this ${noun}`}
             aria-expanded={infoOpen}
             title={`About this ${noun}`}
@@ -360,87 +357,150 @@ export function PdfViewer({
           >
             <Info />
           </Button>
-          {infoOpen ? (
-            <div
-              role="dialog"
-              aria-label={`About this ${noun}`}
-              className="absolute top-full right-2 z-30 mt-1 w-80 max-w-[calc(100%-1rem)] space-y-2 rounded-lg border bg-popover p-3 text-sm text-popover-foreground shadow-md"
-            >
-              <p className="font-medium leading-snug">{title}</p>
-              {info?.author ? <p className="text-muted-foreground">{info.author}</p> : null}
-              {info?.source ? <p className="text-xs text-muted-foreground">{info.source}</p> : null}
-              {info?.description ? (
-                <p className="max-h-48 overflow-y-auto whitespace-pre-line text-muted-foreground">
-                  {info.description}
-                </p>
-              ) : null}
-              {info?.copyrightNote ? (
-                <p className="text-xs text-muted-foreground">{info.copyrightNote}</p>
-              ) : null}
-              <p className="flex gap-1.5 border-t pt-2 text-xs text-muted-foreground">
-                <ShieldCheck className="mt-0.5 size-3.5 shrink-0" />
-                For your personal study only. Pages are marked with your name; do not copy or
-                share this {noun}.
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-9 sm:size-7"
+            aria-label={isFullscreen ? "Exit full screen" : "Full screen"}
+            title={isFullscreen ? "Exit full screen" : "Full screen"}
+            onClick={() => void toggleFullscreen()}
+          >
+            {isFullscreen ? <Minimize /> : <Maximize />}
+          </Button>
+        </div>
+
+        {infoOpen ? (
+          <div
+            role="dialog"
+            aria-label={`About this ${noun}`}
+            className="absolute top-full right-2 z-30 mt-1 w-80 max-w-[calc(100%-1rem)] space-y-2 rounded-lg border bg-popover p-3 text-sm text-popover-foreground shadow-md"
+          >
+            <p className="font-medium leading-snug">{title}</p>
+            {info?.author ? <p className="text-muted-foreground">{info.author}</p> : null}
+            {info?.source ? <p className="text-xs text-muted-foreground">{info.source}</p> : null}
+            {info?.description ? (
+              <p className="max-h-48 overflow-y-auto whitespace-pre-line text-muted-foreground">
+                {info.description}
               </p>
-            </div>
-          ) : null}
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Zoom out"
-            disabled={!doc}
-            onClick={() => zoom(-1)}
-          >
-            <ZoomOut />
-          </Button>
-          <span className="w-12 text-center text-sm text-muted-foreground tabular-nums">
-            {Math.round(scale * 100)}%
-          </span>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Zoom in"
-            disabled={!doc}
-            onClick={() => zoom(1)}
-          >
-            <ZoomIn />
-          </Button>
-          <Button
-            variant={fitWidth ? "secondary" : "ghost"}
-            size="icon-sm"
-            aria-label="Fit to width"
-            aria-pressed={fitWidth}
-            title="Fit to width"
-            disabled={!doc}
-            onClick={() => changeScale({ fit: true })}
-          >
-            <MoveHorizontal />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={fullscreen ? "Exit full screen" : "Full screen"}
-            title={fullscreen ? "Exit full screen" : "Full screen"}
-            onClick={toggleFullscreen}
-          >
-            {fullscreen ? <Minimize /> : <Maximize />}
-          </Button>
+            ) : null}
+            {info?.copyrightNote ? (
+              <p className="text-xs text-muted-foreground">{info.copyrightNote}</p>
+            ) : null}
+            <p className="flex gap-1.5 border-t pt-2 text-xs text-muted-foreground">
+              <ShieldCheck className="mt-0.5 size-3.5 shrink-0" />
+              For your personal study only. Pages are marked with your name; do not copy or
+              share this {noun}.
+            </p>
+          </div>
+        ) : null}
+
+        <div className="order-last flex w-full items-center justify-between gap-1 border-t pt-1.5 sm:order-none sm:w-auto sm:border-t-0 sm:border-l sm:pl-1.5 sm:pt-0">
+          <div className="flex items-center gap-0.5">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-9 sm:size-7"
+              aria-label="Previous page"
+              disabled={!numPages || currentPage <= 1}
+              onClick={() => goToPage(currentPage - 1)}
+            >
+              <ChevronLeft />
+            </Button>
+            <form
+              onSubmit={(event) => {
+                event.preventDefault()
+                const value = Number(pageDraft)
+                if (pageDraft && Number.isFinite(value)) goToPage(value)
+                setPageDraft(null)
+              }}
+              className="flex items-center gap-1 text-sm"
+            >
+              <Input
+                value={pageDraft ?? String(currentPage)}
+                onChange={(event) => setPageDraft(event.target.value.replace(/\D/g, ""))}
+                onBlur={() => setPageDraft(null)}
+                inputMode="numeric"
+                aria-label="Page number"
+                className="h-9 w-11 px-1 text-center text-base tabular-nums sm:h-7 sm:w-12 sm:text-sm"
+                disabled={!numPages}
+              />
+              <span className="text-xs text-muted-foreground tabular-nums sm:text-sm">
+                / {numPages || "–"}
+              </span>
+            </form>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-9 sm:size-7"
+              aria-label="Next page"
+              disabled={!numPages || currentPage >= numPages}
+              onClick={() => goToPage(currentPage + 1)}
+            >
+              <ChevronRight />
+            </Button>
+          </div>
+
+          <div className="flex items-center gap-0.5">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-9 sm:size-7"
+              aria-label="Zoom out"
+              disabled={!doc}
+              onClick={() => zoom(-1)}
+            >
+              <ZoomOut />
+            </Button>
+            <span className="w-9 text-center text-xs text-muted-foreground tabular-nums sm:w-12 sm:text-sm">
+              {Math.round(scale * 100)}%
+            </span>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-9 sm:size-7"
+              aria-label="Zoom in"
+              disabled={!doc}
+              onClick={() => zoom(1)}
+            >
+              <ZoomIn />
+            </Button>
+            <Button
+              variant={fitWidth ? "secondary" : "ghost"}
+              size="icon"
+              className="size-9 sm:size-7"
+              aria-label="Fit to width"
+              aria-pressed={fitWidth}
+              title="Fit to width"
+              disabled={!doc}
+              onClick={() => changeScale({ fit: true })}
+            >
+              <MoveHorizontal />
+            </Button>
+          </div>
         </div>
       </div>
 
       <div className="relative flex min-h-0 flex-1">
       {doc && baseSize && sidebarOpen ? (
-        <PdfSidebar
-          doc={doc}
-          pageSize={baseSize}
-          noun={noun}
-          outline={outline}
-          tab={sidebarTab}
-          onTabChange={setSidebarTab}
-          currentPage={currentPage}
-          onSelectPage={selectFromSidebar}
-          onClose={() => setSidebarOpen(false)}
-        />
+        <>
+          <button
+            type="button"
+            aria-label="Close sidebar"
+            className="absolute inset-0 z-10 bg-black/40 md:hidden"
+            onClick={() => setSidebarOpen(false)}
+          />
+          <PdfSidebar
+            doc={doc}
+            pageSize={baseSize}
+            noun={noun}
+            outline={outline}
+            tab={sidebarTab}
+            onTabChange={setSidebarTab}
+            currentPage={currentPage}
+            onSelectPage={selectFromSidebar}
+            onClose={() => setSidebarOpen(false)}
+          />
+        </>
       ) : null}
 
       {/* Pages */}
@@ -450,7 +510,7 @@ export function PdfViewer({
         onKeyDown={onReaderKeyDown}
         tabIndex={0}
         aria-label={`${title} — reader`}
-        className="relative min-w-0 flex-1 overflow-auto outline-none"
+        className="relative min-w-0 flex-1 overflow-auto overscroll-contain outline-none"
       >
         {error ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
@@ -465,7 +525,7 @@ export function PdfViewer({
         ) : (
           <div
             className="flex flex-col items-center"
-            style={{ gap: PAGE_GAP, padding: `${PAGE_GAP}px ${SIDE_PADDING / 2}px` }}
+            style={{ gap: pageGap, padding: `${pageGap}px ${sidePadding / 2}px` }}
           >
             {Array.from({ length: numPages }, (_, index) => (
               <PdfPage
