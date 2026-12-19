@@ -1,10 +1,22 @@
 import { z } from "zod"
 
+/**
+ * bcrypt only hashes the first 72 bytes of a password, so longer inputs would
+ * silently share a prefix. New passwords must fit in 72 bytes.
+ */
+export const newPasswordField = z
+  .string()
+  .min(8, "Password must be at least 8 characters")
+  .max(100, "Password is too long")
+  .refine((value) => new TextEncoder().encode(value).length <= 72, {
+    message: "Password must be 72 bytes or fewer",
+  })
+
 export const registerSchema = z.object({
   firstName: z.string().trim().min(1, "First name is required").max(80),
   lastName: z.string().trim().min(1, "Last name is required").max(80),
   email: z.email("Enter a valid email address").trim().toLowerCase(),
-  password: z.string().min(8, "Password must be at least 8 characters").max(100),
+  password: newPasswordField,
 })
 
 export const loginSchema = z.object({
@@ -15,10 +27,29 @@ export const loginSchema = z.object({
 export const changePasswordSchema = z
   .object({
     currentPassword: z.string().min(1, "Enter your current password"),
-    newPassword: z.string().min(8, "Password must be at least 8 characters").max(100),
+    newPassword: newPasswordField,
     confirmPassword: z.string().min(1, "Confirm your new password"),
   })
   .refine((data) => data.newPassword === data.confirmPassword, {
+    message: "Passwords do not match",
+    path: ["confirmPassword"],
+  })
+
+export const forgotPasswordSchema = z.object({
+  email: z.email("Enter a valid email address").trim().toLowerCase(),
+})
+
+export const resetPasswordSchema = z
+  .object({
+    token: z
+      .string()
+      .trim()
+      .min(1, "This reset link is invalid.")
+      .max(200, "This reset link is invalid."),
+    password: newPasswordField,
+    confirmPassword: z.string().min(1, "Confirm your new password"),
+  })
+  .refine((data) => data.password === data.confirmPassword, {
     message: "Passwords do not match",
     path: ["confirmPassword"],
   })
@@ -33,5 +64,7 @@ export const profileSchema = z.object({
 
 export type RegisterInput = z.infer<typeof registerSchema>
 export type LoginInput = z.infer<typeof loginSchema>
+export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>
+export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>
 export type ProfileInput = z.infer<typeof profileSchema>
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>

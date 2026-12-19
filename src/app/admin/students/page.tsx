@@ -4,6 +4,7 @@ import { GraduationCap, Plus } from "lucide-react"
 
 import { ActionButton } from "@/components/action-button"
 import { ExportButton } from "@/components/admin/export-button"
+import { SetPasswordDialog } from "@/components/admin/set-password-dialog"
 import { TableFilters, USER_STATUS_OPTIONS } from "@/components/admin/table-filters"
 import { PageHeader } from "@/components/dashboard-shell"
 import { EmptyState } from "@/components/empty-state"
@@ -133,6 +134,15 @@ export default async function StudentsPage({
                         >
                           {student.status === "SUSPENDED" ? "Activate" : "Suspend"}
                         </ActionButton>
+                        <SetPasswordDialog
+                          userId={student.id}
+                          userLabel={fullName(student.profile, student.email)}
+                          trigger={
+                            <Button type="button" variant="ghost" size="sm">
+                              Password
+                            </Button>
+                          }
+                        />
                         <ActionButton
                           variant="ghost"
                           size="sm"

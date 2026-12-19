@@ -5,7 +5,12 @@ import { eq } from "drizzle-orm"
 import type { Role } from "@/db/types"
 import { getDb } from "@/db/client"
 import { profiles, users } from "@/db/schema"
-import { SESSION_COOKIE, verifySessionToken, type SessionUser } from "./session"
+import {
+  SESSION_COOKIE,
+  verifySessionToken,
+  type SessionUser,
+  type VerifiedSession,
+} from "./session"
 
 export type CurrentUser = SessionUser & {
   firstName: string | null
@@ -14,7 +19,7 @@ export type CurrentUser = SessionUser & {
 }
 
 /** Reads + verifies the session cookie. Does not touch the database. */
-export async function getSessionUser(): Promise<SessionUser | null> {
+export async function getSessionUser(): Promise<VerifiedSession | null> {
   const store = await cookies()
   const token = store.get(SESSION_COOKIE)?.value
   if (!token) return null
@@ -33,6 +38,7 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
       email: users.email,
       role: users.role,
       status: users.status,
+      passwordChangedAt: users.passwordChangedAt,
       firstName: profiles.firstName,
       lastName: profiles.lastName,
       avatarUrl: profiles.avatarUrl,
@@ -43,6 +49,10 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
     .limit(1)
 
   if (!row || row.status === "SUSPENDED") return null
+  // Password changed (or reset) after this token was issued: sign the session out.
+  if (row.passwordChangedAt && session.authTime < row.passwordChangedAt.getTime()) {
+    return null
+  }
 
   return {
     id: row.id,
@@ -57,7 +67,12 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
 /** Page guard: redirects unauthenticated visitors to the login screen. */
 export async function requireUser(): Promise<CurrentUser> {
   const user = await getCurrentUser()
-  if (!user) redirect("/login")
+  if (!user) {
+    // A validly signed cookie for a revoked/suspended session: the proxy would bounce
+    // /login straight back here, so ask it to clear the cookie (see src/proxy.ts).
+    const session = await getSessionUser()
+    redirect(session ? "/login?reauth=1" : "/login")
+  }
   return user
 }
 

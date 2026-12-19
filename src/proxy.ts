@@ -21,6 +21,14 @@ export async function proxy(request: NextRequest) {
   const token = request.cookies.get(SESSION_COOKIE)?.value
   const session = token ? await verifySessionToken(token) : null
 
+  // After a password change or suspension the cookie may still be validly signed
+  // while the session is revoked server-side. Let the login page render and clear it.
+  if (pathname === "/login" && request.nextUrl.searchParams.get("reauth") === "1") {
+    const response = NextResponse.next()
+    response.cookies.delete(SESSION_COOKIE)
+    return response
+  }
+
   if (AUTH_ROUTES.includes(pathname) && session) {
     return NextResponse.redirect(new URL(roleHome(session.role), request.url))
   }

@@ -50,6 +50,8 @@ export const users = sqliteTable(
     passwordHash: text("password_hash").notNull(),
     role: text("role").$type<Role>().notNull().default("STUDENT"),
     status: text("status").$type<UserStatus>().notNull().default("ACTIVE"),
+    /** Set on every password change; session tokens issued earlier are rejected. */
+    passwordChangedAt: integer("password_changed_at", { mode: "timestamp_ms" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -74,6 +76,27 @@ export const profiles = sqliteTable(
     foreignKey({ columns: [t.userId], foreignColumns: [users.id], name: "profiles_user_id_fkey" }).onDelete(
       "cascade"
     ),
+  ]
+)
+
+/** Single-use, short-lived password reset links. Only the token's SHA-256 hash is stored. */
+export const passwordResetTokens = sqliteTable(
+  "password_reset_tokens",
+  {
+    id: text("id").primaryKey().$defaultFn(cuid),
+    userId: text("user_id").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("password_reset_tokens_token_hash_key").on(t.tokenHash),
+    index("password_reset_tokens_user_id_idx").on(t.userId),
+    foreignKey({
+      columns: [t.userId],
+      foreignColumns: [users.id],
+      name: "password_reset_tokens_user_id_fkey",
+    }).onDelete("cascade"),
   ]
 )
 

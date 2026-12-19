@@ -4,6 +4,7 @@ import { ArrowLeft, School } from "lucide-react"
 
 import { PageHeader } from "@/components/dashboard-shell"
 import { CourseLockList } from "@/components/admin/course-lock-list"
+import { SetPasswordDialog } from "@/components/admin/set-password-dialog"
 import { StatusBadge } from "@/components/status-badge"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
@@ -33,12 +34,23 @@ export default async function StudentAccessPage({
         title={fullName(student.profile, student.email)}
         description="Assign semesters and lock individual courses for this student."
         actions={
-          <Button asChild variant="outline" size="sm">
-            <Link href="/admin/students">
-              <ArrowLeft />
-              All students
-            </Link>
-          </Button>
+          <>
+            <SetPasswordDialog
+              userId={student.id}
+              userLabel={fullName(student.profile, student.email)}
+              trigger={
+                <Button type="button" variant="outline" size="sm">
+                  Change password
+                </Button>
+              }
+            />
+            <Button asChild variant="outline" size="sm">
+              <Link href="/admin/students">
+                <ArrowLeft />
+                All students
+              </Link>
+            </Button>
+          </>
         }
       />
 

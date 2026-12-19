@@ -3,6 +3,7 @@ import { Plus, Users } from "lucide-react"
 
 import { ActionButton } from "@/components/action-button"
 import { ExportButton } from "@/components/admin/export-button"
+import { SetPasswordDialog } from "@/components/admin/set-password-dialog"
 import { TableFilters, USER_STATUS_OPTIONS } from "@/components/admin/table-filters"
 import { PageHeader } from "@/components/dashboard-shell"
 import { EmptyState } from "@/components/empty-state"
@@ -127,6 +128,15 @@ export default async function InstructorsPage({
                         >
                           {instructor.status === "SUSPENDED" ? "Activate" : "Suspend"}
                         </ActionButton>
+                        <SetPasswordDialog
+                          userId={instructor.id}
+                          userLabel={fullName(instructor.profile, instructor.email)}
+                          trigger={
+                            <Button type="button" variant="ghost" size="sm">
+                              Password
+                            </Button>
+                          }
+                        />
                         <ActionButton
                           variant="ghost"
                           size="sm"
