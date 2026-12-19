@@ -96,6 +96,7 @@ export function PdfSidebar({
   doc,
   pageSize,
   outline,
+  noun = "book",
   tab,
   onTabChange,
   currentPage,
@@ -105,6 +106,7 @@ export function PdfSidebar({
   doc: PDFDocumentProxy
   pageSize: { width: number; height: number }
   outline: OutlineNode[]
+  noun?: string
   tab: "contents" | "pages"
   onTabChange: (tab: "contents" | "pages") => void
   currentPage: number
@@ -136,7 +138,12 @@ export function PdfSidebar({
       </div>
 
       {tab === "contents" ? (
-        <OutlinePanel outline={outline} currentPage={currentPage} onSelectPage={onSelectPage} />
+        <OutlinePanel
+          outline={outline}
+          noun={noun}
+          currentPage={currentPage}
+          onSelectPage={onSelectPage}
+        />
       ) : (
         <ThumbnailPanel
           doc={doc}
@@ -151,10 +158,12 @@ export function PdfSidebar({
 
 function OutlinePanel({
   outline,
+  noun,
   currentPage,
   onSelectPage,
 }: {
   outline: OutlineNode[]
+  noun: string
   currentPage: number
   onSelectPage: (page: number) => void
 }) {
@@ -173,7 +182,7 @@ function OutlinePanel({
   if (outline.length === 0) {
     return (
       <p className="p-4 text-sm text-muted-foreground">
-        This book has no table of contents. Use the Pages tab to browse.
+        This {noun} has no table of contents. Use the Pages tab to browse.
       </p>
     )
   }

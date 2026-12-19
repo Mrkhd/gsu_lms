@@ -53,18 +53,25 @@ export function PdfViewer({
   watermark,
   backHref,
   info,
+  embedded = false,
+  noun = "book",
 }: {
   src: string
   title: string
   watermark: string
   backHref?: string
   info?: PdfViewerInfo
+  /** Fill the parent's height instead of measuring the viewport (for use inside a lesson). */
+  embedded?: boolean
+  /** What the protected document is called in messages ("book", "document", …). */
+  noun?: string
 }) {
   const rootRef = React.useRef<HTMLDivElement>(null)
   // Height that fills the window below the reader's top edge (null until measured).
   const [fillHeight, setFillHeight] = React.useState<number | null>(null)
 
   React.useEffect(() => {
+    if (embedded) return
     const measure = () => {
       const el = rootRef.current
       if (!el || document.fullscreenElement) return
@@ -78,7 +85,7 @@ export function PdfViewer({
       cancelAnimationFrame(frame)
       window.removeEventListener("resize", measure)
     }
-  }, [])
+  }, [embedded])
   const scrollRef = React.useRef<HTMLDivElement>(null)
   const pageRefs = React.useRef<(HTMLDivElement | null)[]>([])
 
@@ -128,14 +135,15 @@ export function PdfViewer({
         if (cancelled) return
         setOutline(items)
         setSidebarTab(items.length > 0 ? "contents" : "pages")
-        setSidebarOpen(window.matchMedia("(min-width: 1024px)").matches)
+        // Embedded readers sit beside the course outline, so start closed there.
+        setSidebarOpen(!embedded && window.matchMedia("(min-width: 1024px)").matches)
       } catch (err) {
         if (cancelled) return
         const status = (err as { status?: number })?.status
         setError(
           status === 403
-            ? "You no longer have access to this book."
-            : "This book could not be loaded. Please try again later."
+            ? `You no longer have access to this ${noun}.`
+            : `This ${noun} could not be loaded. Please try again later.`
         )
       }
     })()
@@ -144,7 +152,7 @@ export function PdfViewer({
       cancelled = true
       destroy?.()
     }
-  }, [src])
+  }, [src, noun, embedded])
 
   // Track the available width for "fit width".
   React.useEffect(() => {
@@ -233,12 +241,12 @@ export function PdfViewer({
       if (key === "escape") setInfoOpen(false)
       if ((event.ctrlKey || event.metaKey) && (key === "s" || key === "p")) {
         event.preventDefault()
-        toast.info("Downloading and printing are disabled for library books.")
+        toast.info(`Downloading and printing are disabled for this ${noun}.`)
       }
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [])
+  }, [noun])
 
   const onReaderKeyDown = (event: React.KeyboardEvent) => {
     if (event.target instanceof HTMLInputElement) return
@@ -264,10 +272,14 @@ export function PdfViewer({
       onContextMenu={(event) => event.preventDefault()}
       onDragStart={(event) => event.preventDefault()}
       className={cn(
-        "flex flex-col overflow-hidden border bg-muted select-none",
-        fullscreen ? "h-screen w-screen" : "h-[calc(100dvh-7rem)] min-h-[360px] rounded-xl"
+        "flex flex-col overflow-hidden bg-muted select-none",
+        fullscreen
+          ? "h-screen w-screen"
+          : embedded
+            ? "h-full min-h-0"
+            : "h-[calc(100dvh-7rem)] min-h-[360px] rounded-xl border"
       )}
-      style={!fullscreen && fillHeight ? { height: fillHeight } : undefined}
+      style={!embedded && !fullscreen && fillHeight ? { height: fillHeight } : undefined}
     >
       {/* Toolbar */}
       <div className="relative z-30 flex flex-wrap items-center gap-1 border-b bg-background px-2 py-1.5">
@@ -341,9 +353,9 @@ export function PdfViewer({
           <Button
             variant={infoOpen ? "secondary" : "ghost"}
             size="icon-sm"
-            aria-label="About this book"
+            aria-label={`About this ${noun}`}
             aria-expanded={infoOpen}
-            title="About this book"
+            title={`About this ${noun}`}
             onClick={() => setInfoOpen((open) => !open)}
           >
             <Info />
@@ -351,7 +363,7 @@ export function PdfViewer({
           {infoOpen ? (
             <div
               role="dialog"
-              aria-label="About this book"
+              aria-label={`About this ${noun}`}
               className="absolute top-full right-2 z-30 mt-1 w-80 max-w-[calc(100%-1rem)] space-y-2 rounded-lg border bg-popover p-3 text-sm text-popover-foreground shadow-md"
             >
               <p className="font-medium leading-snug">{title}</p>
@@ -368,7 +380,7 @@ export function PdfViewer({
               <p className="flex gap-1.5 border-t pt-2 text-xs text-muted-foreground">
                 <ShieldCheck className="mt-0.5 size-3.5 shrink-0" />
                 For your personal study only. Pages are marked with your name; do not copy or
-                share this book.
+                share this {noun}.
               </p>
             </div>
           ) : null}
@@ -421,6 +433,7 @@ export function PdfViewer({
         <PdfSidebar
           doc={doc}
           pageSize={baseSize}
+          noun={noun}
           outline={outline}
           tab={sidebarTab}
           onTabChange={setSidebarTab}
@@ -447,7 +460,7 @@ export function PdfViewer({
         ) : !doc || !baseSize ? (
           <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
             <Loader2 className="size-4 animate-spin" />
-            Opening book…
+            Opening {noun}…
           </div>
         ) : (
           <div

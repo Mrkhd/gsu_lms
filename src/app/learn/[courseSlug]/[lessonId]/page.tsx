@@ -7,7 +7,7 @@ import { LearningExperience } from "@/components/learn/learning-experience"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { requireUser } from "@/lib/auth/server"
-import { formatDate } from "@/lib/format"
+import { formatDate, formatShortDate, fullName } from "@/lib/format"
 import { loadLearningShell } from "@/lib/learning-shell"
 
 function LockedBlock({
@@ -146,5 +146,13 @@ export default async function LessonPage({
     )
   }
 
-  return <LearningExperience {...shell.shellProps} currentId={lessonId} />
+  const watermark = `${shell.preview ? "Preview — " : ""}${fullName(user, user.email)} · ${user.email} · ${formatShortDate(new Date())}`
+
+  return (
+    <LearningExperience
+      {...shell.shellProps}
+      currentId={lessonId}
+      watermark={watermark}
+    />
+  )
 }
